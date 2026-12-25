@@ -1,14 +1,14 @@
 import { checkPreviewRelease } from "./previewRelease.browser.mjs";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { checkGridPreview } from "./gridPreview.browser.mjs";
 import { checkLimits } from "./limits.browser.mjs";
 import { checkDialogSaves, checkSetupRead, checkSetupDuringJob, checkJobBoundary } from "./setupRead.browser.mjs";
 import { checkSetupConflict } from "./setupConflict.browser.mjs";
 import { checkReportConflict, checkRefreshConflict } from "./reportConflict.browser.mjs";
-import { checkCarEdits, checkCarFocus } from "./carEdits.browser.mjs";
+import { checkCarEdits, checkJobReset } from "./carEdits.browser.mjs";
 import { checkFeedback } from "./feedback.browser.mjs";
-import { checkLapReview } from "./lapReview.browser.mjs";
 import { checkSparseReplay } from "./sparseReplay.browser.mjs";
 import { checkCorrection, checkReviewReadiness } from "./correction.browser.mjs";
 import { checkSelectionScan, checkFirstScan } from "./selectionScan.browser.mjs";
@@ -141,6 +141,20 @@ try {
   assert.deepEqual(errors, []);
 
   const frame = page.locator("[data-analysis-desk]");
+  // One Export control saves the lap table, the frame rows and the full analysis.
+  const exported = [];
+  for (const name of ["Lap times CSV", "Frame data CSV", "Full analysis JSON"]) {
+    await frame.getByText("Export", { exact: true }).click();
+    const download = page.waitForEvent("download");
+    await frame.getByRole("button", { name, exact: true }).click();
+    const file = await download;
+    const text = readFileSync(await file.path(), "utf8");
+    exported.push(file.suggestedFilename());
+    if (name === "Full analysis JSON") assert.equal(JSON.parse(text).cars[0].laps.length, 2);
+    else assert.ok(text.trim().split("\n").length > 2, name + " is empty");
+    assert.equal(await frame.locator("#tools details[open]").count(), 0);
+  }
+  assert.deepEqual(exported, ["laps.csv", "trajectory.csv", "session.json"]);
   await frame.getByRole("button", { name: "Run data", exact: true }).click();
   const shared = page.locator(".replayInsights");
   await shared.getByText("Lap Analysis", { exact: true }).click();
@@ -160,7 +174,7 @@ try {
     if (/\/(results|editor)$/.test(request.url())) rereads.push(request.url());
   };
   page.on("request", watchReport);
-  await frame.getByRole("button", { name: "All tools", exact: true }).click();
+  await frame.getByRole("button", { name: "Tracking", exact: true }).click();
   await page.getByRole("button", { name: "Analysis report", exact: true }).click();
   await frame.locator("#lap0_0").waitFor();
   page.off("request", watchReport);
@@ -247,10 +261,10 @@ try {
   await button("Stop following " + result.cars[0].name).click();
   const empty = button("Pick a car to follow");
   await empty.waitFor();
-  await button("Analysis report").click();
-  await button("All tools", frame).click();
-  await button("Frame data").click();
+  await button("Next gap").click();
   await page.getByText("Gap at F" + gap.frame, { exact: true }).waitFor();
+  const range = () => page.locator(".cp-actions .cta").getAttribute("title");
+  const whole = await range();
   const reselect = button("Reselect car");
   async function answerReselect(accept) {
     const answer = page.waitForEvent("dialog", { timeout: 5000 }).then(async (dialog) => {
@@ -262,12 +276,11 @@ try {
     await Promise.all([answer, reselect.click()]);
   }
   await answerReselect(false);
-  assert.ok(await reselect.isVisible());
-  assert.ok(await button("Back to telemetry").isVisible());
-  assert.ok(await empty.isHidden());
+  assert.equal(await range(), whole);
   await answerReselect(true);
   await empty.waitFor();
-  assert.ok(await reselect.isHidden());
+  assert.notEqual(await range(), whole);
+  assert.match(await range(), new RegExp("^F" + gap.frame + " to F"));
   const original = await page.request.get(opened.url().replace(/editor$/, "results"));
   assert.deepEqual((await original.json()).cars[0].samples[atFrame], gap);
   assert.deepEqual(writes, []);
@@ -288,7 +301,7 @@ try {
   await checkFresh(checkDialogSaves);
   await checkFresh(checkTrackingReconnect);
   await checkLimits({ page, opened, result, frame, openRun, button, writes, errors });
-  for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkCarFocus, checkCorrection, checkReviewReadiness, checkSparseReplay, checkLapReview, checkFeedback, checkSelectionScan, checkFirstScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
+  for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkJobReset, checkCorrection, checkReviewReadiness, checkSparseReplay, checkFeedback, checkSelectionScan, checkFirstScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
     await checkFresh(check);
   }
   assert.deepEqual(errors, []);

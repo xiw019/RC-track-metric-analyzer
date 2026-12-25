@@ -458,8 +458,8 @@ export default function ReportView({ desk, library, exportRun }: Props & {
           </div>
         </details>}
         <button onClick={() => desk.leave("scale")}>Track setup</button>
+        <button onClick={() => desk.leave("finish")}>Finish line</button>
         <button onClick={() => desk.leave("select")}>Tracking</button>
-        <button onClick={() => desk.leave("review")}>All tools</button>
         <button data-language="" translate="no" onClick={desk.changeLanguage}>简体中文</button>
         <button className="back" onClick={desk.home}><span aria-hidden="true">← </span><span>Back to runs</span></button>
       </nav>

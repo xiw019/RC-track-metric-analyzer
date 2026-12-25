@@ -23,9 +23,8 @@ type Props = {
   frame: number;
   calibration: ReturnType<typeof useCalibration>;
   fit: BirdProjection["fit"];
-  fitMode: string;
   locked: boolean;
-  switchMode: (mode: Exclude<Mode, "review">) => void;
+  switchMode: (mode: Mode) => void;
   pause: () => void;
   seek: (n: number) => void;
   inspect: (value: Cal) => void;
@@ -39,7 +38,6 @@ export default function CalibrationPanel({
   frame,
   calibration,
   fit,
-  fitMode,
   locked,
   switchMode,
   pause,
@@ -273,7 +271,13 @@ export default function CalibrationPanel({
           {mode === "scale" && fit && !updated && (
             <div className="fit-report">
               <div className="line">
-                <b>{fitMode}</b>
+                <b>
+                  {fit.method === "radial"
+                    ? "Grid + radial correction"
+                    : fit.method === "board"
+                      ? "Grid + checkerboard"
+                      : "Tile grid"}
+                </b>
                 <span>
                   {fit.used}/{fit.points} points
                 </span>

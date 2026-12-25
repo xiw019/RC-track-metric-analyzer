@@ -1,85 +1,36 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { displaySettings, type DisplaySettings } from "./speedColors";
-import "./replay-display.css";
+import { displayUnit, type SpeedUnit } from "./speedColors";
 
 const key = "rc-track-studio.replay-display.v1";
 
-function readSettings() {
+function readUnit() {
   try {
-    return displaySettings(JSON.parse(localStorage.getItem(key) ?? "null"));
+    return displayUnit(JSON.parse(localStorage.getItem(key) ?? "null"));
   } catch {
-    return displaySettings();
+    return displayUnit();
   }
 }
 
-const DisplayContext = createContext<
-  DisplaySettings & { changeDisplay: (next: DisplaySettings) => void }
->({ ...displaySettings(), changeDisplay: () => {} });
+const DisplayContext = createContext<{ unit: SpeedUnit; setUnit: (unit: SpeedUnit) => void }>({
+  unit: displayUnit(),
+  setUnit: () => {},
+});
 
 export const useReplayDisplay = () => useContext(DisplayContext);
 
 export function ReplayDisplay({ children }: { children: ReactNode }) {
-  const [settings, setSettings] = useState(readSettings);
-  function changeDisplay(next: DisplaySettings) {
-    setSettings(next);
+  const [unit, setUnit] = useState(readUnit);
+  function change(unit: SpeedUnit) {
+    setUnit(unit);
     try {
-      localStorage.setItem(key, JSON.stringify(next));
+      localStorage.setItem(key, JSON.stringify({ unit }));
     } catch {
       // The units still change for this visit with storage disabled.
     }
   }
   return (
-    <DisplayContext.Provider value={{ ...settings, changeDisplay }}>
+    <DisplayContext.Provider value={{ unit, setUnit: change }}>
       {children}
     </DisplayContext.Provider>
-  );
-}
-
-export function PathModes() {
-  const { mode, unit, changeDisplay } = useReplayDisplay();
-  return (
-    <div
-      className="replay-choice"
-      role="group"
-      aria-label="Analysis map color"
-    >
-      <button
-        type="button"
-        aria-label="Absolute speed"
-        title="Color the path by absolute speed"
-        aria-pressed={mode === "speed"}
-        onClick={() => changeDisplay({ mode: "speed", unit })}
-      >
-        Speed
-      </button>
-      <button
-        type="button"
-        aria-label="Acceleration trend"
-        title="Show acceleration, steady speed and slowing"
-        aria-pressed={mode === "trend"}
-        onClick={() => changeDisplay({ mode: "trend", unit })}
-      >
-        Trend
-      </button>
-    </div>
-  );
-}
-
-export function SpeedUnits() {
-  const { mode, unit, changeDisplay } = useReplayDisplay();
-  return (
-    <div className="replay-choice" role="group" aria-label="Speed unit">
-      {(["km/h", "mph"] as const).map((value) => (
-        <button
-          key={value}
-          type="button"
-          title={value === "mph" ? "Miles per hour" : "Kilometers per hour"}
-          aria-pressed={unit === value}
-          onClick={() => changeDisplay({ mode, unit: value })}
-        >
-          {value}
-        </button>
-      ))}
-    </div>
   );
 }

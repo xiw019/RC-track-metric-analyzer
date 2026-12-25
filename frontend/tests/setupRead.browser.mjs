@@ -66,12 +66,13 @@ export async function checkDialogSaves(page, origin) {
   const dialog = page.getByRole("dialog");
   const calibration = url + "/calibration";
   try {
-    await button(page.locator("[data-analysis-desk]"), "All tools").click();
+    const desk = page.locator("[data-analysis-desk]");
+    await button(desk, "Tracking").click();
     await page.locator("button.track-limits-toggle").click();
     await drawLimits(page, dialog);
     await retryDraft(page, calibration, "Save limits");
-    await page.locator(".track-menu .pop-btn").click();
-    await page.getByRole("button", { name: /Move the finish line/ }).click();
+    await button(page, "Analysis report").click();
+    await button(desk, "Finish line").click();
     await button(dialog, "Clear line").click();
     await retryDraft(page, calibration + "/finish", "Remove finish line");
     const saved = (await (await page.request.get(url)).json()).calibration;

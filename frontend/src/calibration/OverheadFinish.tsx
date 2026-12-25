@@ -14,10 +14,23 @@ import {
 } from "lucide-react";
 import { vehicleLabel } from "../VehicleOptions";
 import type { BirdProjection, Point, ResultCar } from "../types";
-import { overheadPath } from "../replay/BirdView";
+import { connected, overheadSamples, type Located } from "../replay/paths";
 import { lineLength, mapPoint, nearbyPass } from "./finishLine";
 import { usePointDrag } from "./usePointDrag";
 import "./overhead-finish.css";
+
+function overheadPath(car: ResultCar) {
+  const path = new Path2D();
+  let previous: Located | undefined;
+  for (const sample of overheadSamples(car.samples)) {
+    if (previous && connected(previous.frame, sample)) {
+      path.moveTo(...previous.bev);
+      path.lineTo(...sample.bev);
+    }
+    previous = sample;
+  }
+  return path;
+}
 
 type Props = {
   view: BirdProjection;

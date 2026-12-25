@@ -105,17 +105,17 @@ export async function checkLimits({ page, opened, result, frame, openRun, button
     await route.fulfill({ headers: { ...editorHeaders(route), "X-RC-Tracks": version }, json: result });
   }, { times: 1 });
   await openRun();
-  await button("All tools", frame).click();
+  await button("Tracking", frame).click();
   await refreshing.promise;
-  await button("Rename car").click();
+  await page.locator(".cp-saved").getByTitle("Rename car", { exact: true }).click();
   await page.getByLabel("Car name", { exact: true }).fill("Copper");
   stale.resolve();
   const updated = page.waitForResponse(telemetry, { timeout: 5000 });
   await button("Save name").click();
   assert.equal((await (await updated).json()).cars[0].name, "Copper");
   await button("Track limits · On").waitFor({ timeout: 3000 });
-  const car = page.getByLabel("Select car for telemetry");
-  assert.equal(await car.locator("option:checked").innerText(), "Copper");
+  const car = page.locator(".cp-saved .repair strong");
+  assert.equal(await car.innerText(), "Copper");
   assert.deepEqual(writes.slice(1), [
     ["POST", new URL(check).pathname],
     ["PATCH", new URL(recording).pathname + "/cars/" + result.cars[0].id],
@@ -154,12 +154,12 @@ export async function checkLimits({ page, opened, result, frame, openRun, button
   await reopening;
   departed.resolve();
   assert.equal(await (await skipped).json(), null);
-  await button("All tools", frame).click();
+  await button("Tracking", frame).click();
   await button("Track limits · On").waitFor({ timeout: 5000 });
   await page.unroute(opened.url(), uncheckedRecording);
   page.off("request", watch);
   assert.deepEqual(reads, [opened.url(), opened.url(), recording], "Read the current calibration once after a skipped check");
-  assert.equal(await car.locator("option:checked").innerText(), "Copper");
+  assert.equal(await car.innerText(), "Copper");
   assert.deepEqual(writes.slice(3), Array(2).fill(["POST", new URL(check).pathname]));
   assert.deepEqual(errors, []);
   console.log("Reopening a Run picks up limits committed between metadata and backfill.");
@@ -215,7 +215,7 @@ async function checkReportRetry({ page, recording, telemetry, openRun, button, f
   await page.keyboard.press("Escape");
   await page.setViewportSize(viewport);
   await button("English", frame).click();
-  await button("All tools", frame).click();
+  await button("Tracking", frame).click();
   await button("Track limits · On").waitFor({ timeout: 3000 });
   page.off("request", watch);
   assert.deepEqual(reads, [editor, telemetry, telemetry]);
@@ -225,8 +225,8 @@ async function checkReportRetry({ page, recording, telemetry, openRun, button, f
 
 async function checkFinishRetry({ page, button, recording, telemetry, writes, frame }) {
   const before = writes.length;
-  await page.locator(".track-menu .pop-btn").click();
-  await page.getByRole("button", { name: /Move the finish line/ }).click();
+  await button("Analysis report").click();
+  await button("Finish line", frame).click();
   await button("Clear line", page.getByRole("dialog")).click();
   await page.route(telemetry, (route) => route.fulfill({
     headers: editorHeaders(route), contentType: "application/json", body: "{",

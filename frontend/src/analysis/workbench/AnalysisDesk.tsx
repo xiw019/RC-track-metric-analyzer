@@ -89,10 +89,7 @@ function ReportHost(props: Props) {
         tr,
         generateCircuit,
         drawCircuit,
-        setUnit(unit) {
-          const { mode, changeDisplay } = latest.current.display;
-          changeDisplay({ mode, unit });
-        },
+        setUnit: (unit) => latest.current.display.setUnit(unit),
       },
     }, () => {
       setView({ desk });

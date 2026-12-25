@@ -1,15 +1,12 @@
 import { dragBox } from "../box";
 import { useBoxDrag } from "../useBoxDrag";
 import type { Mode } from "../flow/navigation";
-import { clipRange } from "../activity/model";
 import {clamp} from "./clamp";
 import type { RecordingPlayback } from "./useRecordingPlayback";
 import { usePlaybackClock } from "./usePlaybackClock";
 import { useReplayScreen, useViewWidth } from "./useReplayScreen";
 import TrackingBox from "./TrackingBox";
-import { useReplayDisplay } from "./ReplayDisplay";
-import { displaySpeed } from "./speedColors";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { PointerEvent as ReactPointer } from "react";
 import {
   ChevronDown,
@@ -22,42 +19,26 @@ import {
   Search,
   StepBack,
   StepForward,
-  X,
-  ZoomIn,
-  ZoomOut,
 } from "lucide-react";
 import type {
   Car,
   Cal,
   Point,
-  Result,
+  ResultCar,
   Video,
 } from "../types";
-import { carColor, frameRange, sampleAtFrame } from "./paths";
-import { summarizeFrames } from "./frameData";
+import { carColor, sampleAtFrame } from "./paths";
 import GridOverlay from "../calibration/GridOverlay";
 import type { GridEdits } from "../calibration/useGridEdits";
 import "./race-player.css";
-import CarCamera from "./CarCamera";
-import { cameraTags } from "./tracking";
-import { lapElapsed } from "./records";
 import AnalysisRange, { stamp, type RangeEditor } from "../analysis/AnalysisRange";
-import {
-  CameraHud,
-  CameraTrail,
-  OverlayChooser,
-  useCameraOverlays,
-} from "./CameraOverlays";
 
 type Props = {
-  playback: Pick<RecordingPlayback,
-    "frame" | "setFrame" | "playing" | "setPlaying" | "rate" | "setRate" | "seek" |
-    "focus" | "focusCar" | "selectedLap" | "selectLap"
-  >;
-  previewUrl?: string;
+  playback: RecordingPlayback;
   video: Video;
   mode: Mode;
-  result: Result | null;
+  /** Saved tracks, drawn in the Cars step away from the selection frame. */
+  tracked?: ResultCar[];
   cars: Car[];
   finding?: boolean;
   suggestions?: (Pick<Car, "bbox"> | null)[];
@@ -74,10 +55,9 @@ const pad = (n: number, size = 2) => String(n).padStart(size, "0");
 type Stroke = ReactPointer<SVGSVGElement>;
 export default function RacePlayer({
   playback,
-  previewUrl,
   video: v,
   mode,
-  result,
+  tracked,
   cars,
   finding = false,
   suggestions,
@@ -90,96 +70,34 @@ export default function RacePlayer({
   active,
   disabled,
 }: Props) {
-  const {
-    frame, setFrame, playing, setPlaying, rate, setRate, seek,
-    focus, focusCar, selectedLap: lap, selectLap,
-  } = playback;
+  const { frame, setFrame, playing, setPlaying, rate, setRate, seek } = playback;
   const { root, theater, expanded, toggle } = useReplayScreen();
   const [viewport, displayWidth] = useViewWidth({ initial: 900, ignoreZero: true });
   const still = useRef<HTMLImageElement>(null),
     canvas = useRef<HTMLCanvasElement>(null);
   const [image, setImage] = useState<{ frame: number; status: "ready" | "failed" }>();
-  const [layers, changeLayers] = useCameraOverlays();
-  const { unit: speedUnit } = useReplayDisplay();
-  const [zoom, setZoom] = useState(false),
-    [loop, setLoop] = useState(false);
+  const [loop, setLoop] = useState(false);
   const [lens, setLens] = useState(false);
   const [previewRange, setPreviewRange] = useState(false);
   const interval = previewRange && playing ? range : undefined;
   useEffect(() => {
     if (!playing || !range) setPreviewRange(false);
   }, [playing, !!range]);
-  const base = "/api/videos/" + v.id,
-    review = mode === "review",
-    clip =
-      review &&
-      lap &&
-      lap.start_frame >= 0 &&
-      lap.end_frame < v.frames &&
-      lap.end_frame > lap.start_frame
-        ? lap
-        : undefined,
-    { first, last } = review
-      ? clipRange(v, clip ?? result)
-      : { first: 0, last: v.frames - 1 },
-    bounded = !!clip || first > 0 || last < v.frames - 1,
-    frameCount = last - first + 1;
+  const base = "/api/videos/" + v.id;
+  const last = v.frames - 1;
   // Limit playback only. The full timeline stays available for trimming.
-  const playFrom = interval?.start ?? first;
+  const playFrom = interval?.start ?? 0;
   const playUntil = interval?.end ?? last;
-  const limited = !!interval || bounded;
-  const rows = review ? focus?.samples : undefined;
-  const samples = useMemo(
-    () => rows ? frameRange(rows, first, last) : [],
-    [rows, first, last],
-  );
-  const gapMarkers = useMemo(
-    () =>
-      rows && summarizeFrames(samples, first, last).gaps.map((g) => (
-        <i
-          key={g.from}
-          style={{
-            left: (100 * (g.from - first)) / frameCount + "%",
-            width: (100 * (g.to - g.from + 1)) / frameCount + "%",
-          }}
-        />
-      )),
-    [rows, samples, first, last, frameCount],
-  );
-  const sample = sampleAtFrame(samples, frame) ?? undefined;
-  const center =
-    sample?.observed ? sample : sample?.recovery ?? (sample?.state === "lost" ? undefined : sample);
-  const scale = zoom && review && center ? 2.4 : 1;
-  const unit = v.width / displayWidth / scale;
-  const pan = (value: number, size: number) =>
-    clamp(50 - ((scale * value) / size) * 100, 100 - 100 * scale, 0);
-  const panX = center && scale > 1 ? pan(center.x, v.width) : 0;
-  const panY = center && scale > 1 ? pan(center.y, v.height) : 0;
-  const transform = scale > 1 ? `translate(${panX}%,${panY}%) scale(${scale})` : "none";
-  const cameras = review && layers.cameras && result;
-  const timed = !!result?.cars.some((car) => car.laps.length > 0);
-  const gate = result?.timing?.finish ??
-    (!result?.bird || result.bird.fixed ? result?.calibration?.finish : undefined);
-  const tags = cameras && layers.boxes
-    ? cameraTags(result.cars, frame, unit, {
-        left: (-panX * v.width) / (100 * scale),
-        top: (-panY * v.height) / (100 * scale),
-        right: ((100 - panX) * v.width) / (100 * scale),
-        bottom: ((100 - panY) * v.height) / (100 * scale),
-      })
-    : undefined;
+  const limited = !!interval;
+  const unit = v.width / displayWidth;
   const stillState = image?.frame === frame ? image.status : "loading";
-  // Keep the original timebase, even when replay is limited to a range or lap.
-  useEffect(() => {
-    if (bounded && (frame < first || frame > last)) seek(first);
-  }, [frame, first, last, bounded]);
   const { el, video, ready: preview, failed: fallback, loaded } = usePlaybackClock({
-    src: previewUrl ?? base + "/preview",
+    src: base + "/preview",
     stillReady: stillState === "ready",
     rate, frame, playing, fps: v.fps, playFrom, playUntil, limited, loop, setFrame, setPlaying,
   });
-  const canPlay = preview || (fallback && !previewUrl && stillState !== "failed");
-  const editable = !review && !disabled && !playing;
+  const canPlay = preview || (fallback && stillState !== "failed");
+  const editable = !disabled && !playing;
   const scope = editable ? [v.id, mode, frame].join("/") : undefined;
   const { point, drag, begin, move, end, cancel, interrupted } = useBoxDrag(scope, v, "pixel");
   const draft = drag && mode === "select" && onBox ? dragBox(...drag) : null;
@@ -191,9 +109,9 @@ export default function RacePlayer({
       : stillState === "ready";
   const play = () => {
     if (!canPlay) return;
-    if (!playing && (frame >= last || frame < first)) {
-      setFrame(first);
-      if (el.current) el.current.currentTime = first / v.fps;
+    if (!playing && frame >= last) {
+      setFrame(0);
+      if (el.current) el.current.currentTime = 0;
     }
     setPlaying(!playing);
   };
@@ -229,7 +147,7 @@ export default function RacePlayer({
     if (target?.closest("input[type=range]")) return;
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
-      seek(clamp(frame + (e.key === "ArrowRight" ? 1 : -1), first, last));
+      seek(frame + (e.key === "ArrowRight" ? 1 : -1));
     }
     if (
       e.code === "Space" &&
@@ -322,93 +240,15 @@ export default function RacePlayer({
       onBox(bbox);
     else click(selection[1]);
   }
-  const error = (!preview && stillState === "failed") || (previewUrl && fallback);
-  const indexLength = Math.max(3, String(v.frames - 1).length);
-  const played = clip ? lapElapsed(clip, frame, v.fps) : frame / v.fps;
-  const duration = clip?.lap_time ?? (bounded ? last / v.fps : v.duration);
+  const error = !preview && stillState === "failed";
+  const indexLength = Math.max(3, String(last).length);
   const screenLabel = expanded ? "Exit fullscreen camera" : "Fullscreen camera";
   return (
     <section
       className={"race-player" + (theater ? " rp-theater" : "")}
       ref={root}
-      aria-label={review ? "Camera replay" : "Track recording"}
+      aria-label="Track recording"
     >
-      {review && focus && (
-        <div className={"rp-heading" + (clip ? " rp-scoped" : "")}>
-          <h3>Camera</h3>
-          <div className="rp-heading-data">
-            <span style={{ color: carColor(focus.id) }} title={focus.name}>{focus.name}</span>
-            {!layers.speed && (
-              <strong>
-                {displaySpeed(sample?.observed ? sample.speed : null, speedUnit)?.toFixed(1) ?? "—"}{" "}
-                <small>{speedUnit}</small>
-              </strong>
-            )}
-          </div>
-          <div className="rp-camera-tools">
-            {clip && (
-              <button
-                type="button"
-                aria-label={
-                  "Exit lap " + clip.lap_number + " and show full replay"
-                }
-                title={
-                  "Lap " +
-                  clip.lap_number +
-                  (clip.estimated ? " · Estimated crossing" : "") +
-                  " · Return to the full replay"
-                }
-                className="rp-exit-lap"
-                onClick={() => selectLap()}
-              >
-                Lap {clip.lap_number}
-                {clip.estimated && <span className="rp-estimate">Est.</span>}
-                <X size={14} />
-              </button>
-            )}
-            <OverlayChooser
-              layers={layers}
-              change={changeLayers}
-              calibrated={!!result?.calibration}
-              multi={(result?.cars.length ?? 0) > 1}
-              hasGate={gate?.length === 2}
-              overhead={!!result?.bird}
-              timed={timed}
-            />
-            <button
-              type="button"
-              aria-label="Follow car"
-              title="Follow car"
-              aria-pressed={zoom}
-              onClick={() => setZoom(!zoom)}
-            >
-              {zoom ? <ZoomOut size={16} /> : <ZoomIn size={16} />}
-              <span>Follow</span>
-            </button>
-          </div>
-        </div>
-      )}
-      {cameras && (
-        <div className="car-cameras" role="group" aria-label="Car cameras">
-          {result.cars.map((car) => (
-            <CarCamera
-              key={car.id}
-              car={car}
-              color={carColor(car.id)}
-              selected={car.id === focus?.id}
-              onCar={focusCar}
-              video={v}
-              frame={frame}
-              playing={playing}
-              source={preview ? el : stillState === "ready" ? still : null}
-              showSpeed={layers.speed && !!result.calibration}
-              showClock={layers.clock && timed}
-              showBest={layers.best}
-              lap={car.id === focus?.id ? clip : undefined}
-            />
-          ))}
-        </div>
-      )}
       <div className="rp-screen">
         <div
           ref={viewport}
@@ -418,7 +258,7 @@ export default function RacePlayer({
             aspectRatio: v.width + "/" + v.height,
           }}
         >
-          <div className="rp-scene" style={{ transform }}>
+          <div className="rp-scene">
             {!fallback && (
               <video
                 {...video}
@@ -429,7 +269,7 @@ export default function RacePlayer({
                 }}
               />
             )}
-            {!previewUrl && !preview && (
+            {!preview && (
               <img
                 ref={still}
                 src={base + "/frames/" + frame}
@@ -447,11 +287,7 @@ export default function RacePlayer({
               viewBox={"0 0 " + v.width + " " + v.height}
               preserveAspectRatio="none"
               style={{
-                cursor: editable
-                  ? "crosshair"
-                  : (review || playing) && canPlay
-                    ? "pointer"
-                    : "default",
+                cursor: editable ? "crosshair" : playing && canPlay ? "pointer" : "default",
                 touchAction: editable ? "none" : "auto",
               }}
               onPointerDown={(e) => {
@@ -467,60 +303,31 @@ export default function RacePlayer({
               onLostPointerCapture={interrupt}
               onPointerUp={complete}
               onClick={() => {
-                if (review || playing) play();
+                if (playing) play();
               }}
             >
-              {review && result && result.cars.map((car) => {
-                const all = layers.trails && result.cars.length > 1;
-                if (!all && !(layers.path && car.id === focus?.id)) return null;
+              {mode === "select" && frame !== range?.start && tracked?.map((car) => {
+                const row = sampleAtFrame(car.samples, frame);
+                if (!row || (row.state === "lost" && !row.recovery)) return null;
+                const hit = row.observed ? undefined : row.recovery;
                 return (
-                  <CameraTrail key={car.id} car={car} frame={frame}
-                    first={first} last={last} fps={v.fps} unit={unit} />
+                  <TrackingBox
+                    key={car.id}
+                    unit={unit}
+                    width={v.width}
+                    box={hit?.bbox ?? row.bbox}
+                    dashed={!row.observed}
+                    color={row.observed ? carColor(car.id) : hit ? "var(--amber)" : "#ccd4df"}
+                    name={
+                      row.observed
+                        ? car.name
+                        : hit
+                          ? "RF " + (hit.score * 100).toFixed(0) + "%"
+                          : "PRED"
+                    }
+                  />
                 );
               })}
-              {review && layers.gate && gate?.length === 2 && (
-                <g aria-label="Finish line">
-                  {[false, true].map((dash) => (
-                    <line key={String(dash)}
-                      x1={gate[0][0]} y1={gate[0][1]} x2={gate[1][0]} y2={gate[1][1]}
-                      stroke={dash ? "white" : "#11151a"} strokeOpacity={0.85}
-                      strokeWidth={2.5 * unit} strokeDasharray={dash ? 5 * unit : undefined}
-                    />
-                  ))}
-                </g>
-              )}
-              {(review ? layers.boxes : mode === "select" && frame !== range?.start) &&
-                result?.cars.map((car) => {
-                  const row = sampleAtFrame(car.samples, frame);
-                  if (!row || (row.state === "lost" && !row.recovery))
-                    return null;
-                  const hit = row.observed ? undefined : row.recovery,
-                    highlighted = car.id === focus?.id;
-                  const shade = carColor(car.id);
-                  const label = cameras ? pad(car.id) : car.name;
-                  const suffix = result.cars.length > 1 ? " · " + label : "";
-                  return (
-                    <TrackingBox
-                      key={car.id}
-                      unit={unit}
-                      width={v.width}
-                      box={hit?.bbox ?? row.bbox}
-                      tag={tags?.get(car.id)}
-                      dashed={!row.observed}
-                      highlight={highlighted}
-                      color={
-                        row.observed ? shade : hit ? "var(--amber)" : "#ccd4df"
-                      }
-                      name={
-                        row.observed
-                          ? label
-                          : hit
-                            ? "RF " + (hit.score * 100).toFixed(0) + "%" + suffix
-                            : "PRED" + suffix
-                      }
-                    />
-                  );
-                })}
               {mode === "select" && !playing && suggestions?.map((suggestion, i) =>
                 suggestion && <TrackingBox key={i} unit={unit} width={v.width} box={suggestion.bbox} dashed
                   color="var(--cyan)" name={"#" + (i + 1)} />)}
@@ -609,9 +416,7 @@ export default function RacePlayer({
         </div>
         {error ? (
           <div role="alert" className="rp-message">
-            {previewUrl
-              ? "This browser cannot play H.264 video."
-              : "Could not load this frame. Try a different one."}
+            Could not load this frame. Try a different one.
           </div>
         ) : (
           !preview &&
@@ -622,37 +427,18 @@ export default function RacePlayer({
             </div>
           )
         )}
-        {(!review || layers.frame) && (
-          <div className="rp-frame">
-            <span>F{pad(frame, indexLength)}</span> / {pad(last, indexLength)}
-          </div>
-        )}
-        {review && focus && result && (
-          <CameraHud
-            layers={layers}
-            car={focus}
-            samples={samples}
-            sample={sample}
-            frame={frame}
-            fps={v.fps}
-            calibrated={!!result.calibration}
-            view={result.bird}
-            lap={clip}
-          />
-        )}
+        <div className="rp-frame">
+          <span>F{pad(frame, indexLength)}</span> / {pad(last, indexLength)}
+        </div>
       </div>
       <div className="rp-deck" inert={finding}>
         <div className={"rp-timeline" + (range && (range.start > 0 || range.end < last) ? " ar-marked" : "")}>
           <div className="rp-rail">
             <div
               style={{
-                width:
-                  (100 * (clamp(frame, first, last) - first)) /
-                    Math.max(1, last - first) +
-                  "%",
+                width: (100 * frame) / Math.max(1, last) + "%",
               }}
             />
-            {gapMarkers}
           </div>
           {range && v.frames > 1 && (
             <div className="ar-window" aria-hidden="true" style={{
@@ -661,43 +447,21 @@ export default function RacePlayer({
             }} />
           )}
           <input
-            aria-label={
-              review && result?.bird
-                ? "Shared playback position"
-                : "Playback position"
-            }
-            aria-valuetext={
-              (clip
-                ? "Lap " +
-                  clip.lap_number +
-                  (clip.estimated ? ", estimated crossing" : "") +
-                  ", "
-                : "") +
-              "Frame " +
-              frame +
-              ", " +
-              stamp(played)
-            }
+            aria-label="Playback position"
+            aria-valuetext={"Frame " + frame + ", " + stamp(frame / v.fps)}
             type="range"
-            min={first}
+            min={0}
             max={last}
             value={frame}
             onChange={(e) => seek(+e.target.value)}
           />
         </div>
         <div className="rp-transport">
-          <div
-            className="rp-time"
-            title={
-              clip
-                ? "Lap time · Recording " + stamp(frame / v.fps)
-                : bounded ? "Recording time · Analysis starts at " + stamp(first / v.fps) : "Recording time"
-            }
-          >
-            <span>{stamp(played)}</span>
+          <div className="rp-time" title="Recording time">
+            <span>{stamp(frame / v.fps)}</span>
             <small>
               <span> / </span>
-              {stamp(duration)}
+              {stamp(v.duration)}
             </small>
           </div>
           <div className="rp-steps">
@@ -705,7 +469,7 @@ export default function RacePlayer({
               type="button"
               aria-label="Previous frame"
               title="Previous frame (←)"
-              disabled={frame <= first}
+              disabled={frame <= 0}
               onClick={() => seek(frame - 1)}
             >
               <StepBack size={18} fill="currentColor" />
@@ -737,23 +501,21 @@ export default function RacePlayer({
             </button>
           </div>
           <div className="rp-tools">
-            {!review && (
-              <button
-                type="button"
-                className="rp-magnifier"
-                aria-label="Magnifier"
-                title="Magnify under pointer"
-                aria-pressed={lens}
-                onClick={() => setLens(!lens)}
-              >
-                <Search size={17} />
-              </button>
-            )}
+            <button
+              type="button"
+              className="rp-magnifier"
+              aria-label="Magnifier"
+              title="Magnify under pointer"
+              aria-pressed={lens}
+              onClick={() => setLens(!lens)}
+            >
+              <Search size={17} />
+            </button>
             <button
               type="button"
               className="rp-loop"
               aria-label="Loop"
-              title={clip ? "Loop lap " + clip.lap_number : limited ? "Loop analysis range" : "Loop replay"}
+              title={limited ? "Loop analysis range" : "Loop replay"}
               aria-pressed={loop}
               onClick={() => setLoop(!loop)}
             >

@@ -26,65 +26,6 @@ type Props = {
   onApply: (value: Cal) => Promise<void>;
 };
 
-export function GridShortcut({
-  search,
-  open,
-  disabled,
-  count,
-}: {
-  search: Props["search"];
-  open: () => void;
-  disabled: boolean;
-  count: number;
-}) {
-  const { state, edits } = search;
-  const ready = state.kind === "ready";
-  const busy = state.kind === "searching";
-  return (
-    <div className="grid-shortcut" data-phase={state.kind}>
-      {busy ? (
-        <LoaderCircle className="spin" size={17} />
-      ) : (
-        <Grid3X3 size={17} />
-      )}
-      <div role="status">
-        <strong>
-          {busy
-            ? "RCP Tile Detection · Calibrating track…"
-            : ready
-              ? edits?.changed
-                ? "Track grid adjusted"
-                : "Track grid found"
-              : count
-                ? "Finish calibration"
-                : state.message
-                  ? "Grid needs help"
-                  : "Track scale"}
-        </strong>
-        <small>
-          {busy
-            ? "Checking 50 cm tiles."
-            : ready
-              ? `${(edits?.data ?? state.found.inspection).fit.used} points · 50 cm tiles`
-              : count
-                ? `${count} of 4 corners marked`
-                : "Mark a rectangle to set scale."}
-        </small>
-      </div>
-      <button type="button" disabled={disabled} onClick={open}>
-        {busy
-          ? "Use corners"
-          : ready
-            ? "Review grid"
-            : count
-              ? "Continue"
-              : "Mark corners"}
-        <ChevronRight size={14} />
-      </button>
-    </div>
-  );
-}
-
 export default function AutoTiles({
   editor,
   video,

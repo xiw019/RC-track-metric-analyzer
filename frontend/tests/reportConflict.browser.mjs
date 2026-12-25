@@ -5,7 +5,7 @@ import { editorHeaders } from "./manualLimits.browser.mjs";
 const version = "x-rc-tracks";
 const conflict = "The saved tracks changed. Reopen this Run before editing.";
 const button = (scope, name) => scope.getByRole("button", { name, exact: true });
-const selected = (page) => page.getByLabel("Select car for telemetry").locator("option:checked");
+const selected = (page) => page.locator(".cp-saved .repair strong");
 const dialog = (page) => page.getByRole("dialog", { name: "Rename car" });
 const input = (page) => dialog(page).getByLabel("Car name", { exact: true });
 
@@ -13,12 +13,12 @@ async function open(page, origin) {
   await page.goto(origin);
   const loaded = page.waitForResponse("**/api/videos/*/editor");
   await page.locator(".actRun .actOpen").first().click();
-  await button(page.locator("[data-analysis-desk]"), "All tools").click();
+  await button(page.locator("[data-analysis-desk]"), "Tracking").click();
   return loaded;
 }
 
 async function rename(page, name) {
-  await button(page, "Rename car").click();
+  await page.locator(".cp-saved").getByTitle("Rename car", { exact: true }).click();
   await input(page).fill(name);
   const saved = page.waitForResponse("**/api/videos/*/cars/*");
   await button(dialog(page), "Save name").click();
@@ -95,8 +95,6 @@ export async function checkReportConflict(page, origin) {
       }
       await button(report, "Tracking").click();
       assert.equal(await box.inputValue(), expected);
-      await button(page, "Analysis report").click();
-      await button(report, "All tools").click();
       return (await loadedAgain).headers()[version];
     }
     await cars.click();

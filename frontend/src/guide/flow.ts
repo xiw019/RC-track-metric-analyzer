@@ -20,7 +20,6 @@ export type Progress = {
   lineChanged: boolean;
   cars: number;
   tracking: boolean;
-  laps: number;
   detector: boolean;
 };
 
@@ -51,36 +50,6 @@ export function nextHint(p: Progress, keepFull: boolean): Hint {
       text: "Mark both edges of one lane in the same frame, then save the finish line.",
       ...(p.mode !== "finish" && { label: "Finish marking", action: "finish" }),
     };
-
-  if (p.mode === "review" && !p.changed) {
-    if (!p.lineSaved)
-      return {
-        step: "Finish",
-        text: p.calibrated
-          ? "Drag across a clear straight on the map. Saving the line times every car from its existing path."
-          : "Use the camera view to mark one lane. You can time laps without a floor grid.",
-        label: "Place the line",
-        action: "finish",
-      };
-    if (!p.laps)
-      return {
-        step: "Finish",
-        text: "Check for two crossings in the same direction. Move the line away from obstructions or extend the interval in Cars.",
-        label: "Check line",
-        action: "finish",
-      };
-    if (!p.calibrated)
-      return {
-        step: "Run analysis",
-        text: "Select a bar in Laps to watch a lap. Add a floor scale for speed and the overhead view.",
-        label: "Map the track",
-        action: "grid",
-      };
-    return {
-      step: "Run analysis",
-      text: "Open Run overview to replay the recording. Choose a row for one lap or check several laps and select Compare laps.",
-    };
-  }
 
   if (p.mode === "scale" || p.changed) {
     if (p.grid === "searching")
