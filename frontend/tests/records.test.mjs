@@ -52,3 +52,10 @@ test("Lap tables separate personal bests, mark estimates and quote spreadsheet n
   assert.ok(lines[3].startsWith('3,"\'=7,""test""",'));
   assert.ok(lines[3].endsWith(",1,0,1"));
 });
+
+test("A span without a lap time keeps its bounds in the CSV and is never the best", () => {
+  const entry = { ...car, laps: [first, { ...next, lap_time: null }] };
+  assert.equal(fastest(entry), first);
+  const cells = lapTable([entry], 10).trim().split("\r\n").at(-1).split(",");
+  assert.deepEqual([cells[7], cells[8]], ["", "0"]);
+});

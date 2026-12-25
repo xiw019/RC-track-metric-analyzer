@@ -27,7 +27,8 @@ export type Lap = {
   id: string;
   car: string;
   number: number;
-  duration: number;
+  /** Null when the car was lost too long to count the laps in this span. */
+  duration: number | null;
   start: number;
   estimated: boolean;
   missed: number | null;
@@ -68,8 +69,9 @@ export type Trace = {
 // Numbers are anonymous Session cars. Strings are user names or recording aliases.
 type CarLabel = string | number | undefined;
 /** ordinal counts the laps of a vehicle across its Stints or recorded tracks. */
-export type RunLap = Lap & { label: CarLabel; ordinal: number };
-export type Row = VehicleSummary & { label: CarLabel; flags: string[]; runLaps: RunLap[] };
+type Counted<T> = Lap & { duration: T; label: CarLabel; ordinal: number };
+export type RunLap = Counted<number>;
+export type Row = VehicleSummary & { label: CarLabel; flags: string[]; runLaps: RunLap[]; incomplete: Counted<null>[] };
 
 /** Put each lap under its vehicle. Every value stays as the server sent it. */
 export function vehicleRows({ cars, vehicles, laps, source, open }: Metrics): Row[] {
@@ -82,11 +84,12 @@ export function vehicleRows({ cars, vehicles, laps, source, open }: Metrics): Ro
     const flags = [];
     if (open && !members.some((car) => car.on_track)) flags.push("Off track");
     if (source === "live" && members.some((car) => car.review)) flags.push("Check identity");
-    return {
-      ...vehicle, label, flags,
-      runLaps: vehicle.cars.flatMap((id) => byCar.get(id)!)
-        .sort((a, b) => a.start - b.start)
-        .map((lap, i) => ({ ...lap, label, ordinal: i + 1 })),
-    };
+    const runLaps: RunLap[] = [], incomplete: Row["incomplete"] = [];
+    vehicle.cars.flatMap((id) => byCar.get(id)!).sort((a, b) => a.start - b.start).forEach(({ duration, ...lap }, i) => {
+      const counted = { ...lap, label, ordinal: i + 1 };
+      if (duration == null) incomplete.push({ ...counted, duration });
+      else runLaps.push({ ...counted, duration });
+    });
+    return { ...vehicle, label, flags, runLaps, incomplete };
   });
 }

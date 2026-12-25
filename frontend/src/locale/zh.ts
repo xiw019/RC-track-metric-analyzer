@@ -1232,6 +1232,9 @@ export const zh: Readonly<Record<string, string>> = {
   "Combined G": "合成 G 值",
   Elapsed: "已用时间",
   "Estimated crossing": "过线时间为估算",
+  Incomplete: "不完整",
+  "The car was lost for more than 0.4 s and can have passed the finish line unseen.":
+    "车辆丢失超过 0.4 秒，可能已在未被看到时过线。",
   "Gap to the reference lap": "与参考圈的差距",
   "Gap to the fastest lap": "与最快圈的差距",
   "Start line chosen automatically at the entry of the longest straight.": "已自动选择终点线：最长直道的入口。",

@@ -49,6 +49,12 @@ def passage(prior_side, previous, current):
     return None, False
 
 
+# Seconds. A car that no frame measured for longer can have passed the line unseen, wherever it was
+# seen before and after. Such a loss ends the lap in progress in both inputs. The next crossing starts
+# a new lap, and the span between the two crossings has no lap time.
+LOST = .4
+
+
 @dataclass(frozen=True, slots=True)
 class Policy:
     """What one input lets the clock assume. Times and distances are in the caller's units."""
@@ -57,9 +63,9 @@ class Policy:
     minimum: float
     # Longest step between two observations of continuous tracking.
     gap: float
-    # True joins a longer step with a straight segment that may hold one estimated
-    # crossing. False never times across it.
-    bridge: bool
+    # LOST in the caller's units. Between gap and lost a straight segment joins the two
+    # observations and may hold one estimated crossing. Nothing is timed across a longer step.
+    lost: float
     # True times one direction, fixed by the first crossing, once per circuit: a
     # crossing counts after the car moved more than leave away from the line and
     # the minimum has passed, and any other crossing is ignored. False pairs each
@@ -71,14 +77,14 @@ class Policy:
     reach: tuple[float, float, float] | None = None
 
 
-# Capture seconds and preview pixels. Detections can jump between cars, so a
-# gap or an implausible step ends the lap in progress.
-LIVE = Policy(minimum=1., gap=.4, bridge=False, lock=True, leave=45., reach=(25., 2600., 380.))
+# Capture seconds and preview pixels. Detections can jump between cars, so an
+# implausible step also ends the lap in progress.
+LIVE = Policy(minimum=1., gap=LOST, lost=LOST, lock=True, leave=45., reach=(25., 2600., 380.))
 
 
 def recorded(fps):
-    """Frames. A reviewed track keeps its identity through a gap, so the gap is joined."""
-    return Policy(minimum=max(1., .5 * fps), gap=1., bridge=True, lock=False)
+    """Frames. A reviewed track keeps its identity through a gap, so a short gap is joined."""
+    return Policy(minimum=max(1., .5 * fps), gap=1., lost=max(1., LOST * fps), lock=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,10 +101,14 @@ class Crossing:
 
 @dataclass(frozen=True, slots=True)
 class Passage:
-    """One timed circuit. It ends at its second crossing."""
+    """The span between two crossings. It is one timed circuit when whole.
+
+    The car was lost during a span that is not whole, so it can hold several circuits.
+    """
 
     start: Crossing
     end: Crossing
+    whole: bool = True
 
     @property
     def at(self):
@@ -127,28 +137,37 @@ class Clock:
         self.previous = None
         self.prior_side = 0.
         self.start: Crossing | None = None
+        self.interrupted: Crossing | None = None    # start of the lap that a loss ended
         self.direction = None
         self.away = False
         self.missed = 0.
 
-    def _continuous(self, elapsed, old, point):
-        policy = self.policy
-        if elapsed <= 0 or (elapsed > policy.gap and not policy.bridge):
+    def _same_car(self, elapsed, old, point):
+        if elapsed <= 0:
             return False
-        if policy.reach:
-            base, rate, cap = policy.reach
+        if self.policy.reach:
+            base, rate, cap = self.policy.reach
             return math.dist(old, point) <= min(cap, base + rate * elapsed)
         return True
 
     def observe(self, at, point, *, restart=False, tag=None) -> Passage | None:
-        """Add one measured position. restart tells that it does not continue the previous one."""
+        """Add one measured position and return the span that it completes.
+
+        restart tells that the position does not continue the previous one.
+        """
         if self.line is None:
             return None
         policy = self.policy
         current = self.line.coordinates(point)
         previous, self.previous = self.previous, (at, point, current, tag) if current else None
-        if not current or not previous or restart or not self._continuous(at - previous[0], previous[1], point):
+        if previous and not restart and at - previous[0] > policy.lost:
+            self.interrupted = self.interrupted or self.start
             self.start = None
+            self.prior_side = 0.
+            self.missed += at - previous[0] - policy.gap
+            return None
+        if not current or not previous or restart or not self._same_car(at - previous[0], previous[1], point):
+            self.start = self.interrupted = None
             self.prior_side = 0.
             return None
         then, _, before, tag_before = previous
@@ -160,7 +179,7 @@ class Clock:
         missed = self.missed
         self.missed += max(0., elapsed - policy.gap)
         if slide:
-            self.start = None
+            self.start = self.interrupted = None
         if fraction is None:
             return None
         crossing = Crossing(then + fraction * elapsed, current[1] > 0, fraction > 0 and elapsed > policy.gap,
@@ -175,23 +194,23 @@ class Clock:
                 return None
             self.away = False
             self.direction = crossing.forward
-            self.start = crossing
-            return Passage(start, crossing) if start else None
         self.start = crossing
+        whole = start is not None
+        start, self.interrupted = start or self.interrupted, None
         if start and start.forward == crossing.forward and crossing.at - start.at >= policy.minimum:
-            return Passage(start, crossing)
+            return Passage(start, crossing, whole)
         return None
 
 
 @dataclass
 class Lap:
-    """One timed interval of a recording. Frame indices round up to the next video frame."""
+    """One interval between crossings of a recording. Frame indices round up to the next video frame."""
     lap_number: int
     start_frame: int
     end_frame: int
     start_time: float       # interpolated seconds from video start
     end_time: float
-    lap_time: float
+    lap_time: float | None  # None when the car was lost too long to know how often it passed the line
     traj_start_idx: int     # into the original, unfiltered trajectory
     traj_end_idx: int
     has_gaps: bool = False
@@ -213,10 +232,10 @@ def session_laps(samples, fps, finish, *, world: bool, policy: Policy | None = N
     """Fold the samples of one recorded car through the clock.
 
     Only measured positions can anchor a crossing or a timing estimate. A missed
-    stretch is a straight, constant-speed segment between two observations for lap
-    timing only. It can yield at most one crossing. No extrapolation at either end,
-    no shared segment across a manual reset, and no assumption that a car completed
-    an invisible extra lap.
+    stretch of at most LOST is a straight, constant-speed segment between two
+    observations for lap timing only. It can yield at most one crossing. A longer
+    loss leaves the lap without a time. No extrapolation at either end and no shared
+    segment across a manual reset.
     """
     if not (math.isfinite(fps) and fps > 0):
         raise ValueError("Lap timing needs a positive frame rate.")
@@ -253,7 +272,7 @@ def session_laps(samples, fps, finish, *, world: bool, policy: Policy | None = N
             lap_number=len(laps) + 1,
             start_frame=start_frame, end_frame=end_frame,
             start_time=start.at / fps, end_time=end.at / fps,
-            lap_time=(end.at - start.at) / fps,
+            lap_time=timed.duration / fps if timed.whole else None,
             traj_start_idx=start_index, traj_end_idx=end_index,
             has_gaps=missing > 0 or timed.estimated, missing_frames=missing,
             estimated=timed.estimated, start_estimated=start.estimated,

@@ -61,8 +61,10 @@ export function recordingSession(v: Video, r: Result | null, version?: string, o
     const measured = chrono?.cars?.[String(car.id)];
     const samples = frameIndex(car.samples);
     hasSpeed ||= samples.hasSpeed;
-    if (!car.laps.length) complete = false;
-    const laps = car.laps.map((l) => {
+    // A span in which the car was lost has no lap time to compare.
+    const timed = car.laps.flatMap((lap) => lap.lap_time == null ? [] : { ...lap, lap_time: lap.lap_time });
+    if (!timed.length) complete = false;
+    const laps = timed.map((l) => {
       count++;
       const trace = measured?.laps?.[String(l.lap_number)];
       if (

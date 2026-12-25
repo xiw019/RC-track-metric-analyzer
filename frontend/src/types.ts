@@ -109,7 +109,8 @@ export type Lap = {
   missing_frames?: number;
   start_frame: number;
   end_frame: number;
-  lap_time: number;
+  /** Null when the car was lost too long to count the laps in this span. */
+  lap_time: number | null;
 };
 export type ResultCar = Car & {
   samples: Sample[];

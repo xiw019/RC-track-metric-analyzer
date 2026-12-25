@@ -42,7 +42,7 @@ def start_line(path, projection):
         except (ValueError, np.linalg.LinAlgError):
             return None
     clock = Clock(line, LIVE)
-    return line if any([clock.observe(at, point) for at, point, _ in path]) else None
+    return line if any(lap and lap.whole for lap in (clock.observe(at, point) for at, point, _ in path)) else None
 
 
 @dataclass
@@ -88,7 +88,7 @@ class Stint:
                 self.path.clear()
             self.path.append((at, observation.center, max(observation.box[2:])))
         lap = self.gate.observe(at, observation.center)
-        if lap:
+        if lap and lap.whole:
             store.flush(lap=(self.id, self.count + 1, lap.at, lap.duration))
             self.lap(lap)
 

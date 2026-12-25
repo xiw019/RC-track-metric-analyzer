@@ -227,7 +227,7 @@ def _joined(rows):
     splits = [lap['sectors'] for lap in laps if lap.get('sectors')]
     if len({row.get('link') for row in rows}) > 1:
         splits = []
-    return car_summary([lap['duration'] for lap in laps], motion, sum(map(min, zip(*splits))) if splits else None)
+    return car_summary([lap['duration'] for lap in laps if lap['duration'] is not None], motion, sum(map(min, zip(*splits))) if splits else None)
 
 
 def _smooth(values, size):
@@ -279,7 +279,7 @@ def analyse_race(cars, fps, distances=None):
     """
     out = dict(cars={})
     for car in cars:
-        times = [l['lap_time'] for l in car['laps']]
+        times = [l['lap_time'] for l in car['laps'] if l['lap_time'] is not None]
         summary = car_summary(times, motion_summary(car['samples'], fps, distances and distances.get(car['id'])))
         out['cars'][str(car['id'])] = dict(
             summary=summary,
@@ -293,7 +293,7 @@ def _track(cars, fps, out):
     series = {}
     for car in cars:
         for lap in car['laps']:
-            s = _lap_series(car['samples'], lap)
+            s = None if lap['lap_time'] is None else _lap_series(car['samples'], lap)
             if s is not None:
                 series[car['id'], lap['lap_number']] = (lap, s)
     candidates = [(lap['lap_time'], key) for key, (lap, s) in series.items()

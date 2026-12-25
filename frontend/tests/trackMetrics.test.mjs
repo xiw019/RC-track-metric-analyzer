@@ -130,3 +130,13 @@ test("A recorded trace is read by its original track and lap from the pinned gen
   const { signal } = new AbortController();
   assert.deepEqual(await fetchLap({ sessionId: "s", runId: "r", linkId: "camera" }, lap, "tracks.setup", signal), trace);
 });
+
+test("A span without a lap time shows as incomplete and never as the best lap", () => {
+  const metrics = structuredClone(recorded);
+  metrics.laps[0].duration = null;
+  const [row] = vehicleRows(metrics);
+  assert.deepEqual([row.runLaps.map((lap) => lap.ordinal), row.incomplete.map((lap) => lap.ordinal)], [[2], [1]]);
+  const { rows } = table(html(metrics, { toggleLap() {} }), "Lap times");
+  assert.deepEqual(rows[0], ["", "White", "1", "Incomplete", "—", "—", "—", "—", "4"]);
+  assert.equal(rows[1][7], "Best");
+});

@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from httpx import HTTPStatusError
 
 from browser_fixture import save_oval, seed
-from run_fixture import publish_tracks, save_setup
+from run_fixture import publish_tracks, save_setup, saved_source
 from dashboard_browser_fixture import seed_dashboard
 from src.analysis.metrics import SUMMARY, car_summary
 from src.domain.activity import ActivitySession
@@ -233,6 +233,34 @@ class RecordedGoldenTests(unittest.TestCase):
 
     def test_report_and_csv_match_the_reviewed_digest(self):
         self.assert_close(self.snapshot(), json.loads(GOLDEN.read_text(encoding='utf8')))
+
+
+class LostCarTests(unittest.TestCase):
+    def test_a_lap_with_a_long_loss_has_no_time_and_counts_nowhere(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            get = serve(self.enterContext, root)
+            session, run, link, _, _ = publish_recorded(root, get)
+            store = RecordingStore(root)
+            tracks = saved_source(store, 'local', link).read_tracks()
+            samples = tracks['cars'][0]['samples']
+            # Lose the car for half a second inside the first lap, which is the faster one.
+            for row in samples[60:70]:
+                row.update(observed=False, state='lost')
+            publish_tracks(store, 'local', link, tracks)
+            metrics = get(f'/activities/{session}/runs/{run}/metrics').json()
+            assert_contract(self, metrics)
+            first, second = metrics['laps']
+            self.assertEqual((first['number'], first['duration'], first['missed'], first['sectors']), (1, None, 10, None))
+            self.assertAlmostEqual(second['duration'], LAPS[1], delta=.1 / FPS)
+            car, = metrics['cars']
+            self.assertEqual((car['laps'], car['best'], car['average'], car['last']), (1, *[second['duration']]*3))
+            board = get(f'/activities/{session}/standings').json()
+            self.assertEqual([lap['number'] for lap in board['entries'][0]['laps']], [2])
+            report = get(f'/videos/{link}/results').json()['cars'][0]
+            self.assertEqual([lap['lap_time'] is None for lap in report['laps']], [True, False])
+            rows = get(f'/videos/{link}/export/csv').text.splitlines()
+            self.assertIn(',1,,1,0,', rows[65])
 
 
 class DefaultLineTests(unittest.TestCase):

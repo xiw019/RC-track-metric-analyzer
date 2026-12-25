@@ -3,10 +3,10 @@ import { cameraName, clipRange, type ReplaySource } from "../../activity/model";
 import { editorSource, liveLapPath, type ReportOwner } from "../../library/recording";
 import { LapPlayer, SavedLap, Unavailable, type LapPosition } from "../../live/LapVideo";
 import { useResource } from "../../useResource";
-import type { Lap } from "../metrics";
+import type { RunLap } from "../metrics";
 import "./runReplay.css";
 
-type Props = { owner: ReportOwner; lap: Lap; sources: ReplaySource[] };
+type Props = { owner: ReportOwner; lap: RunLap; sources: ReplaySource[] };
 
 // A source offset converts its media time to Run time. Never assume that
 // independently imported cameras started together.
@@ -19,7 +19,7 @@ function shift({ linkId }: ReportOwner, origin: ReplaySource | undefined, camera
 function Camera({ owner, camera, lap, delta, position }: {
   owner: ReportOwner;
   camera: ReplaySource;
-  lap: Lap;
+  lap: RunLap;
   delta?: number;
   position: RefObject<LapPosition | null>;
 }) {

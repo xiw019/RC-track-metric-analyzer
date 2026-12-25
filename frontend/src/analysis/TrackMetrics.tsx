@@ -90,7 +90,9 @@ const Laps = memo(function Laps({ rows, color, selected, toggleLap, limit = Infi
   "rows" | "color" | "selected" | "toggleLap" | "limit" | "openLap" | "reference">) {
   const [sorted, sort] = useState(false);
   const laps = rows.flatMap((row) => row.runLaps.map((lap) => ({ row, lap })));
-  if (sorted) laps.sort((a, b) => a.lap.duration - b.lap.duration);
+  const spans = [...laps, ...rows.flatMap((row) => row.incomplete.map((lap) => ({ row, lap })))];
+  if (sorted) spans.sort((a, b) => (a.lap.duration ?? Infinity) - (b.lap.duration ?? Infinity));
+  else spans.sort((a, b) => rows.indexOf(a.row) - rows.indexOf(b.row) || a.lap.ordinal - b.lap.ordinal);
   const base = laps.find(({ lap }) => lap.id === reference) ??
     laps.reduce((best, item) => item.lap.duration < best.lap.duration ? item : best, laps[0]);
   const full = selected.size >= limit;
@@ -100,7 +102,12 @@ const Laps = memo(function Laps({ rows, color, selected, toggleLap, limit = Infi
         <b translate="no">{vehicleLabel(base.row.label)} · {base.lap.ordinal}</b></small>
       <button onClick={() => sort(!sorted)}>{sorted ? "Lap order" : "Sort by time"}</button>
     </> : <small>No complete laps</small>}>
-    {laps.map(({ row, lap }) => {
+    {spans.map(({ row, lap }) => {
+      if (lap.duration == null) return <tr key={lap.id} data-lap={lap.id}>
+        <td /><td><Name row={row} color={color} /></td><td>{lap.ordinal}</td>
+        <td title="The car was lost for more than 0.4 s and can have passed the finish line unseen.">Incomplete</td>
+        <td>—</td><td>—</td><td>—</td><td>—</td><td>{num(lap.missed, 0)}</td>
+      </tr>;
       const hue = selected.get(lap.id);
       // The names of the car and the lap label both controls in either language.
       const name = "car:" + lap.id, number = "lap:" + lap.id;
