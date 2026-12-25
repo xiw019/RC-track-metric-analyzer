@@ -177,8 +177,8 @@ def scan_track(pictures, cancel):
     """Find the track in the first of several pictures of one view that shows its tiles.
 
     Faint seams show in one picture and not in the next, and looking for them takes about
-    one second. The search for dotted mats takes about ten times as long. It runs
-    once, on the last picture, when no picture showed ordinary seams.
+    one second. The search for dotted mats takes about four and also finds most ordinary
+    floors. It runs once, on the last picture, when no picture showed ordinary seams.
     """
     picture = None
     for picture in pictures:

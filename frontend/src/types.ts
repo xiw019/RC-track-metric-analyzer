@@ -2,6 +2,8 @@ import type { Summary } from "./analysis/metrics";
 export type Point = [number, number];
 export type BirdProjection = {
   planeKey: string;
+  /** The calibrated rectangle does not look like that size to a camera. */
+  uneven?: boolean;
   fit?: TileFitStats | null;
   gridOrigin: Point;
   maskOrigin?: Point;

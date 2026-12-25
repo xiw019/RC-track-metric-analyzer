@@ -2,12 +2,12 @@
 
 ## Current state
 
-`main` contains the application that was rebuilt from `94622bc`. macOS 0.5.0 is its first release, from `7c99b6d`. Windows 0.4.19 is still the earlier application, because the Windows package must be built on a Windows computer. The branch `feature/live-parity` adds the full Live values, the distance comparison and faster recognition. It is pushed, not merged and not in 0.5.0. It uses `run-library-v9.sqlite3`, so it does not read a 0.5.0 library.
+`main` contains the application that was rebuilt from `94622bc`. macOS 0.5.0 is its first release, from `7c99b6d`. Windows 0.4.19 is still the earlier application, because the Windows package must be built on a Windows computer. After 0.5.0, `main` got the full Live values, the distance comparison and faster recognition. The branch `feature/recognition-and-comparison` rejects false floor scales and gives recordings the same Lap Analysis as Live. It is pushed, not merged. Neither is in 0.5.0. Both use `run-library-v9.sqlite3`, so they do not read a 0.5.0 library.
 
 Read these first:
 
 * [Target ownership](docs/Architecture.md#system-rebuild-from-94622bc) for who owns each value.
-* [Register R53 to R75](docs/ProjectChecklist.md#system-rebuild-from-94622bc) for what changed and what is open.
+* [Register R53 to R83](docs/ProjectChecklist.md#system-rebuild-from-94622bc) for what changed and what is open.
 * [Evidence](docs/ReviewVerification.md) for the measurements behind each decision.
 * [Agent responsibilities](AGENTS.md), [Development](docs/Development.md) and [Releasing](RELEASING.md).
 
@@ -33,8 +33,9 @@ The history of earlier builds and research stages is in Git. See `git show f9072
 ## Open work
 
 * Live can still take a car with the same paint for the car that was lost up to two seconds before. See the [measured rate](docs/ReviewVerification.md#recorded-laps-on-the-rebuilt-system). With several cars on the track, a hidden car can still start a second Stint.
-* The search for dotted mats takes 4 to 5 s on one frame.
-* A strongly compressed video can still give a wrong floor scale. The [known cases](docs/ReviewVerification.md#recorded-laps-on-the-rebuilt-system) are mostly within 30%, and one is three times off. The driver must check the overhead view.
+* The search for dotted mats takes 3 to 5 s on one frame. Live uses it when two frames show no seams.
+* A video that was cropped by more than about 10% on one side can fail automatic recognition, because the check for false scales expects the camera centre near the middle of the picture. The driver must then mark the track. See [the limits](docs/ReviewVerification.md#false-floor-scales-and-lap-length).
+* The floor scales of two recognitions of one track can differ by 1 to 3%. Lap length and distance differ by the same share. Lap times do not depend on the scale.
 * Not tested on this branch: a physical camera, the Windows package, a CUDA device and a real recording of several cars. The Windows test suite passes in CI, and the engine of the Mac bundle passes on real clips.
 * Detection accuracy, tracking algorithms, ReID and model training are paused.
 

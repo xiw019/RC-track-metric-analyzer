@@ -36,7 +36,7 @@ export async function checkSavedReport(page, origin) {
   assert.deepEqual(traces, []);
   await button("Amber").click();
   await page.locator(".runLaps .lapBlock button").first().click();
-  for (const selector of [".runPath", '[aria-label="Speed by elapsed time"]'])
+  for (const selector of [".runPath", '[aria-label="Speed by distance"]', '[aria-label="Time gap by distance"]'])
     await page.locator(selector + " path").nth(1).waitFor();
   assert.equal(new Set(traces).size, 2);
   assert.equal(await page.locator("video, iframe, [data-analysis-desk]").count(), 0);

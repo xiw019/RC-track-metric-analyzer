@@ -133,6 +133,9 @@ export const zh: Readonly<Record<string, string>> = {
   "Part of the track is not covered": "赛道边界未覆盖全部赛道",
   "Cars were lost where they crossed the track limits. Position, speed and distance are missing there, and laps can be missed. Drag the outline over the missing lanes, save it, then choose Track again.":
     "车辆在越过赛道边界处丢失。该区域缺少位置、速度和距离数据，也可能漏计圈数。请拖动轮廓覆盖缺少的车道并保存，然后点击「重新追踪」。",
+  "Check the track size": "请检查赛道尺寸",
+  "The marked size does not match the shape of the floor in the picture. Speed and distance can be wrong. Count the tiles again and check that width and height are not exchanged.":
+    "标定的尺寸与画面中地面的形状不符，速度和距离可能有误。请重新数一遍地垫，并检查宽和高有没有填反。",
   "Extend track limits": "扩大赛道边界",
   "The outline must cover every lane. Change it in Track limits.":
     "轮廓必须覆盖所有车道，可在「赛道边界」中修改。",

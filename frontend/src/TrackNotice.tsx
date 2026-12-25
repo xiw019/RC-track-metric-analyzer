@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, Check, LoaderCircle, X } from "lucide-react";
 
 /** Whether Studio has a measured track for one recording or one Live view. */
-export type TrackState = "recognizing" | "recognized" | "missing" | "partial" | "outdated";
+export type TrackState = "recognizing" | "recognized" | "missing" | "partial" | "outdated" | "uneven";
 
 type Props = {
   state: TrackState;
@@ -53,21 +53,24 @@ export default function TrackNotice({ state, source, setUp, retry, review, exten
         {track && <button type="button" className="cta" onClick={track}>Track again</button>}
       </section>
     );
-  const partial = state === "partial";
+  const copy = {
+    missing: ["Track not recognized", "Lap times and lap counts still work. The overhead map, speed, distance, acceleration and G-force need a track."],
+    partial: ["Part of the track is not covered", "Cars were lost where they crossed the track limits. Position, speed and distance are missing there, and laps can be missed. Drag the outline over the missing lanes, save it, then choose Track again."],
+    uneven: ["Check the track size", "The marked size does not match the shape of the floor in the picture. Speed and distance can be wrong. Count the tiles again and check that width and height are not exchanged."],
+  }[state];
   const notice = state + "/" + source;
   if (dismissed.has(notice)) return null;
   return (
     <section className="banner warn trackNotice" role="alert">
       <AlertTriangle size={22} />
       <div>
-        <strong>{partial ? "Part of the track is not covered" : "Track not recognized"}</strong>
+        <strong>{copy[0]}</strong>
         <p>
-          {partial
-            ? "Cars were lost where they crossed the track limits. Position, speed and distance are missing there, and laps can be missed. Drag the outline over the missing lanes, save it, then choose Track again."
-            : "Lap times and lap counts still work. The overhead map, speed, distance, acceleration and G-force need a track."}
+          {copy[1]}
         </p>
       </div>
       {setUp && <button type="button" className="cta" onClick={setUp}>Set up track manually</button>}
+      {state === "uneven" && review && <button type="button" className="cta" onClick={review}>Review track</button>}
       {extend && <button type="button" className="cta" onClick={extend}>Extend track limits</button>}
       {retry && <button type="button" onClick={retry}>Try again</button>}
       <button

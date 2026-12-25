@@ -5,8 +5,6 @@ frames first, and then the functions that measure a recording measure them.
 """
 import json
 
-import numpy as np
-
 from ...analysis import metrics
 from ...live.track import floor_metres
 
@@ -27,53 +25,18 @@ def lap_samples(db, stint, start, end):
     return projection.get('id') if floor else None, samples, fps
 
 
-def _frames(fps, number, start, end):
-    return dict(lap_number=number, lap_time=end - start, start_frame=int(np.ceil(start * fps)),
-                end_frame=int(np.ceil(end * fps)))
-
-
 def aligned_lap(db, run, stint, number):
-    """Readings of one lap at equal distances along the fastest lap of its view, or None.
-
-    Every lap of a view uses the same reference, so equal indexes are equal places on the track.
-    """
+    """One lap along the fastest lap of its view, or None without a floor scale."""
     reference = db.execute("""SELECT p.stint, p.number FROM passages p JOIN stints s ON s.id=p.stint
         WHERE s.run=? AND p.sectors IS NOT NULL AND json_extract(s.projection, '$.id') IS
             (SELECT json_extract(projection, '$.id') FROM stints WHERE id=?)
         ORDER BY p.duration LIMIT 1""", (run, stint)).fetchone()
-    if not reference:
-        return None
-    laps, measured, reference = {}, {}, tuple(reference)
-    for key in {reference, (stint, number)}:
-        at, duration = db.execute('SELECT at, duration FROM passages WHERE stint=? AND number=?', key).fetchone()
-        _, samples, fps = lap_samples(db, key[0], at - duration, at)
-        lap = _frames(fps, key[1], at - duration, at)
-        series = metrics.lap_series(samples, lap)
-        if series is not None:
-            laps[key], measured[key] = (lap, series), (samples, fps, at - duration)
-    if reference not in laps or (stint, number) not in laps:
-        return None
-    # The corners come from the reference alone, so they do not differ between two laps.
-    base = metrics.align_laps({reference: laps[reference]}, reference)
-    found = metrics.align_laps(laps, reference)
-    lap = found and found['laps'].get((stint, number))
-    if not base or not lap:
-        return None
-    samples, fps, start = measured[stint, number]
-    channels = {name: _along(samples, field, start + lap['time'], fps)
-                for name, field in (('acceleration', 'accel'), ('lateral', 'g_lat'), ('longitudinal', 'g_long'))}
-    return dict(length=base['length'], corners=base['corners'], time=lap['time'].round(4).tolist(),
-                channels=dict(speed=lap['speed'].round(2).tolist(), **channels))
 
-
-def _along(samples, field, times, fps):
-    """A reading at each time. A time without a measured reading beside it has None."""
-    rows = [(s['frame'] / fps, s[field]) for s in samples if s.get(field) is not None]
-    if not rows:
-        return [None] * len(times)
-    at, values = np.array(rows).T
-    near = np.abs(at[np.abs(at[:, None] - times).argmin(axis=0)] - times) <= metrics.LIVE_GAP
-    return [round(float(v), 3) if ok else None for v, ok in zip(np.interp(times, at, values), near)]
+    def measured(stint, number):
+        at, duration = db.execute('SELECT at, duration FROM passages WHERE stint=? AND number=?',
+                                  (stint, number)).fetchone()
+        return *lap_samples(db, stint, at - duration, at)[1:], at - duration, at
+    return metrics.aligned_lap(measured(*reference), measured(stint, number)) if reference else None
 
 
 class LiveMeasures:
@@ -98,7 +61,7 @@ class LiveMeasures:
         return metrics.held([s.get('g_total') for s in samples], [s['frame'] for s in samples], fps)
 
     def _add(self, db, view, samples, fps, key, start, end):
-        lap = _frames(fps, key[1], start, end)
+        lap = metrics.lap_frames(fps, key[1], start, end)
         inside = [s for s in samples if lap['start_frame'] <= s['frame'] < lap['end_frame']]
         db.execute('UPDATE passages SET missed=? WHERE stint=? AND number=?',
                    (sum(not s['observed'] for s in inside), *key))

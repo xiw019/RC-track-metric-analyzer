@@ -144,6 +144,11 @@ class BirdTests(unittest.TestCase):
             self.assertAlmostEqual(rows[6]['speed'],0)
             view = result['bird']
             self.assertEqual(view['aligned'],14)
+            self.assertFalse(view['uneven'])
+            # The driver exchanged width and height.
+            turned = cal.model_copy(update=dict(width=1, height=2))
+            with patch('src.core.bird.align_frames', return_value=(matrices, ok)):
+                self.assertTrue(TrackPlane(video, folder, turned, matrix_for(turned)).uneven)
             self.assertTrue(np.allclose(np.subtract(rows[5]['bev'],view['gridOrigin']),
                                         np.array([1,.5])*view['ppm'],atol=.002))
             self.assertAlmostEqual(rows[5]['bev'][0],view['finish'][0][0])

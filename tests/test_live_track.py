@@ -43,8 +43,8 @@ class LiveTrackTests(unittest.TestCase):
     def test_a_failed_search_moves_to_the_latest_picture_before_the_slow_pattern(self):
         frame, _ = camera(floor())
         grid = detect_grid(frame)
-        for shown, expected in ((2, [(0, False), (1, False), (2, False)]),
-                                (9, [(0, False), (1, False), (2, False), (3, False), (3, True)])):
+        for shown, expected in ((1, [(0, False), (1, False)]),
+                                (9, [(0, False), (1, False), (1, True)])):
             with self.subTest(shown=shown):
                 session = self.session('all')
                 views = [np.full_like(frame, 40 * (n + 1)) for n in range(6)]

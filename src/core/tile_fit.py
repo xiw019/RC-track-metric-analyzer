@@ -161,6 +161,22 @@ def _calibrate(points, size, lens_json):
     return matrix, lens, info
 
 
+def cell_skew(matrix, size):
+    """How far floor cells are from squares for the focal length that suits them best.
+
+    matrix maps cells to pixels. A camera with square pixels and its centre in the middle of
+    the picture sees squares in few ways, so slanted or oblong cells stand out. A picture
+    that was cropped on one side by more than a tenth stands out too.
+    """
+    axes = matrix[:, :2] - np.outer((size[0] / 2, size[1] / 2, 0), matrix[2, :2])
+    focal = np.geomspace(.4, 4, 60) * max(size)
+    # The two cell axes in camera coordinates, one row per focal length.
+    u, v = (np.stack((x / focal, y / focal, np.full(60, z)), 1) for x, y, z in axes.T)
+    length, width = np.linalg.norm(u, axis=1), np.linalg.norm(v, axis=1)
+    slant = np.abs((u * v).sum(axis=1)) / (length * width)
+    return float(np.maximum(slant, np.abs(np.log(length / width))).min())
+
+
 def camera_pixels(xy, inverse, correction):
     """Map floor positions to distorted pixels on the original reference frame."""
     pixels = _project(np.asarray(xy, np.float64), inverse)

@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef } from "react";
 import { ApiError } from "../../api";
 import { num } from "../../format";
-import { trackMapUrl, type ReportOwner } from "../../library/recording";
+import type { ReportOwner } from "../../library/recording";
 import { drawCircuit, generateCircuit } from "../../replay/circuitLayer";
 import { displaySpeed, type SpeedUnit } from "../../replay/speedColors";
 import { useResource } from "../../useResource";
@@ -88,19 +88,18 @@ function TrackPicture({ url, trace }: { url: string; trace: Trace }) {
   return <canvas ref={canvas} width={width} height={height} aria-hidden />;
 }
 
-function Paths({ owner, traces }: { owner: ReportOwner; traces: Trace[] }) {
+function Paths({ traces }: { traces: Trace[] }) {
   const [ref] = traces;
-  const picture = !!ref.map && !!ref.view;
   const extent = Math.max(ref.width!, ref.height!);
   return <div className="runMap" style={{ aspectRatio: `${ref.width} / ${ref.height}` }}>
-    {picture && <TrackPicture url={trackMapUrl(owner, ref.view!)} trace={ref} />}
+    {ref.image && <TrackPicture url={ref.image} trace={ref} />}
     <svg className="runPath" viewBox={`0 0 ${ref.width} ${ref.height}`} aria-label="Lap paths">
-      {!picture && ref.area?.length ? <polygon points={ref.area.join(" ")} fill="none" stroke="currentColor"
+      {!ref.image && ref.area?.length ? <polygon points={ref.area.join(" ")} fill="none" stroke="currentColor"
         opacity=".4" /> : null}
       {ref.finish?.length ? <polyline points={ref.finish.join(" ")} stroke="currentColor" strokeWidth={3} /> : null}
       {traces.map((trace, i) => <path key={i} stroke={colors[i]}
         d={line(trace.points.map((p: Point): Pair => [p[2], p[3], p[4]]), (u, v) => [u, v])} />)}
-      {ref.aligned?.corners.map(({ name, at }) => <text key={name} x={at[0]} y={at[1]} textAnchor="middle"
+      {ref.aligned?.corners.map(({ name, at }) => at && <text key={name} x={at[0]} y={at[1]} textAnchor="middle"
         style={{ fontSize: extent / 40 }}>{name}</text>)}
     </svg>
   </div>;
@@ -185,7 +184,7 @@ export default memo(function LapComparison({ owner, revision, rows, laps, unit, 
     </div>
     <Sectors laps={laps} row={rows.find((row) => row.runLaps.some((lap) => lap.id === laps[0].id))} />
     {!data ? <p role="status">Working…</p> : <>
-      {compatible ? <Paths owner={owner} traces={data} />
+      {compatible ? <Paths traces={data} />
         : <p>Path comparison requires samples from the same view.</p>}
       <Charts traces={data} laps={laps} unit={unit} />
     </>}
