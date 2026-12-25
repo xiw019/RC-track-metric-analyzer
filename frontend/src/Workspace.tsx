@@ -486,7 +486,7 @@ export default function Workspace({
   const backToRuns = (
     <button
       className="backToRuns"
-      disabled={locked}
+      disabled={blocked}
       autoFocus={reportIssue === "setup" || reportIssue === "changed"}
       onClick={showActivities}
     >
