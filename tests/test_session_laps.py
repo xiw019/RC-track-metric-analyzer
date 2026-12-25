@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 from run_fixture import RunClient, act_as, publish_tracks, save_setup
 
-from src.core.lap_detector import LapDetector
+from src.analysis.timing import Clock, Policy, session_laps
 from src.web.api import create_api
 from src.web.measurements import analyse, matrix_for
 from src.web.schemas import Calibration
@@ -146,9 +146,8 @@ class TimingTests(unittest.TestCase):
 
     def test_subframe_timestamps_and_video_frame_indices(self):
         points = [(10,25,17),(11,25,21),(12,31,22),(13,31,19),(14,25,19),(15,25,24)]
-        detector = LapDetector(*GATE)
-        observations = ((i, frame, (x, y), False) for i, (frame, x, y) in enumerate(points))
-        lap, = detector._time(observations, fps=10, min_frames=1)
+        rows = [dict(frame=frame, x=x, y=y, observed=True) for frame, x, y in points]
+        lap, = session_laps(rows, 10, GATE, world=False, policy=Policy(minimum=1, gap=1, bridge=True, lock=False))
         self.assertEqual((lap.start_frame, lap.end_frame), (11,15))
         self.assertEqual((lap.traj_start_idx, lap.traj_end_idx), (1,5))
         self.assertAlmostEqual(lap.start_time, 1.075)
@@ -160,11 +159,10 @@ class TimingTests(unittest.TestCase):
         rows = circuit()
         for row in rows:
             row['x'] = 0
-        detector = LapDetector(*reversed(GATE))
-        self.assertFalse(detector.detect_session_laps(rows, 30, world=False))
+        self.assertFalse(session_laps(rows, 30, GATE[::-1], world=False))
         rows[20].update(observed=False, state='predicted')
         del rows[21]
-        first, second = detector.detect_session_laps(rows, 30, world=True)
+        first, second = session_laps(rows, 30, GATE, world=True)
         self.assertEqual((first.start_frame, first.end_frame, second.end_frame), (3,43,73))
         self.assertEqual((first.traj_start_idx, first.traj_end_idx), (3,42))
         self.assertTrue(first.has_gaps)
@@ -179,7 +177,7 @@ class TimingTests(unittest.TestCase):
             with self.subTest(state=state):
                 rows = circuit()
                 rows[43].update(state=state, observed=state=='unaligned', world=None)
-                first, second = LapDetector(*GATE).detect_session_laps(rows, 30, world=True)
+                first, second = session_laps(rows, 30, GATE, world=True)
                 self.assertTrue(first.estimated and first.end_estimated and first.has_gaps)
                 self.assertTrue(second.estimated and second.start_estimated and second.has_gaps)
                 self.assertFalse(first.start_estimated or second.end_estimated)
@@ -193,20 +191,19 @@ class TimingTests(unittest.TestCase):
         rows = circuit()
         for i in range(37, 47):
             rows[i].update(observed=False, state='lost', x=0, y=0, world=None)
-        detector = LapDetector(*GATE)
-        first, second = detector.detect_session_laps(rows, 30, world=True)
+        first, second = session_laps(rows, 30, GATE, world=True)
         expected = 36 + 11 * (20 - rows[36]['y']) / (rows[47]['y'] - rows[36]['y'])
         self.assertTrue(first.end_estimated and second.start_estimated)
         self.assertAlmostEqual(first.end_time, expected/30)
         self.assertEqual(first.traj_end_idx, math.ceil(expected))
         self.assertEqual(first.missing_frames + second.missing_frames, 10)
-        self.assertFalse(detector.detect_session_laps(rows[:47], 30, world=True))
-        self.assertFalse(detector.detect_session_laps(rows[37:], 30, world=True))
+        self.assertFalse(session_laps(rows[:47], 30, GATE, world=True))
+        self.assertFalse(session_laps(rows[37:], 30, GATE, world=True))
         # A hidden return outside the ends of the gate is no extra pass.
         rows = circuit()
         for i in range(15, 31):
             rows[i]['observed'] = False
-        first, second = detector.detect_session_laps(rows, 30, world=True)
+        first, second = session_laps(rows, 30, GATE, world=True)
         self.assertFalse(first.estimated)
         self.assertEqual(first.missing_frames, 16)
         self.assertFalse(second.has_gaps)
@@ -230,22 +227,21 @@ class TimingTests(unittest.TestCase):
         rows = circuit()
         rows[20]['world'] = None
         rows[21]['state'] = 'corrected'
-        detector = LapDetector(*GATE)
-        first, second = detector.detect_session_laps(rows, 30, world=True)
+        first, second = session_laps(rows, 30, GATE, world=True)
         self.assertTrue(first.has_gaps)
         self.assertFalse(first.estimated)
         self.assertEqual(first.missing_frames, 1)
         rows[21]['state'] = 'initialized'
-        lap, = detector.detect_session_laps(rows, 30, world=True)
+        lap, = session_laps(rows, 30, GATE, world=True)
         self.assertEqual(lap.start_frame, second.start_frame)
 
     def test_manual_reset_discards_lap_in_progress(self):
         rows = circuit()
         rows[20]['state'] = 'corrected'
-        lap, = LapDetector(*GATE).detect_session_laps(rows, 30, world=True)
+        lap, = session_laps(rows, 30, GATE, world=True)
         self.assertEqual((lap.lap_number, lap.start_frame, lap.end_frame), (1,43,73))
         rows[43].update(state='corrected', observed=False)
-        self.assertFalse(LapDetector(*GATE).detect_session_laps(rows, 30, world=True))
+        self.assertFalse(session_laps(rows, 30, GATE, world=True))
 
     def test_interpolated_fastest_lap_preserves_missing_telemetry(self):
         rows = circuit()
@@ -260,14 +256,15 @@ class TimingTests(unittest.TestCase):
         self.assertIsNone(car['samples'][73]['g_total'])
 
     def test_touches_reverse_passes_and_chatter_do_not_count(self):
-        detector = LapDetector(*GATE)
+        clock = Clock(GATE, Policy(minimum=1, gap=1, bridge=True, lock=False))
         touch = [(25,17), (25,20), (25,17), (25,20), (26,20), (25,21)]
-        events = detector._events((i, i, point, False) for i, point in enumerate(touch))
-        self.assertFalse(any(event is not None for event in events))
+        for i, point in enumerate(touch):
+            clock.observe(i, point)
+            self.assertIsNone(clock.start)
         wobble = [dict(frame=i, x=25, y=20.01 if (i//10) % 2 else 19.99, observed=True)
                   for i in range(80)]
-        self.assertFalse(detector.detect_session_laps(wobble, 30, world=False))
-        self.assertFalse(detector.detect_session_laps(circuit(), 120, world=False))
+        self.assertFalse(session_laps(wobble, 30, GATE, world=False))
+        self.assertFalse(session_laps(circuit(), 120, GATE, world=False))
 
     def test_fastest_lap_stats_are_per_car_and_exclude_partial_laps(self):
         raw = dict(video=dict(fps=30), cars=[dict(id=1,samples=circuit()),

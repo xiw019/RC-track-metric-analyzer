@@ -7,8 +7,8 @@ import cv2
 import numpy as np
 
 from ..analysis import metrics
+from ..analysis.timing import session_laps
 from ..core.bird import GroundMotion, TrackPlane
-from ..core.lap_detector import LapDetector
 from .schemas import Calibration, TimingLine
 
 PIXELS_PER_METRE = 100
@@ -71,8 +71,7 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | GroundMot
         laps = []
         metrics.acceleration(car['samples'], fps)
         if len(finish) == 2:
-            detector = LapDetector(*finish)
-            laps = detector.detect_session_laps(car['samples'], fps, world=plane is not None)
+            laps = session_laps(car['samples'], fps, finish, world=plane is not None)
         car['laps'] = [asdict(lap) for lap in laps]
     output['chrono'] = metrics.analyse_race(output['cars'], fps, distances)
     for car in output['cars']:

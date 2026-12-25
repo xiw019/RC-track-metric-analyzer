@@ -162,7 +162,9 @@ class PlanTests(unittest.TestCase):
             ("src/web/routes/exports.py", "api_contract"),
             ("src/web/services/result_service.py", "run_golden"),
             ("src/live/practice.py", "run_golden"),
-            ("src/domain/crossing.py", "run_golden"),
+            ("src/analysis/timing.py", "run_golden"),
+            ("src/analysis/timing.py", "practice"),
+            ("src/analysis/timing.py", "session_laps"),
             ("tests/api_contract.txt", "api_contract"),
             ("tests/golden_oval.json", "run_golden"),
         ]:
