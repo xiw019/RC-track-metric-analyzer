@@ -1,6 +1,5 @@
 import { MousePointerSquareDashed, Play, X } from "lucide-react";
 import { FlowHead } from "../flow/Flow";
-import type { LimitsStatus } from "./engine";
 import type { Car } from "../types";
 import type { TrackingProgressJob } from "./trackingJob";
 import {
@@ -9,23 +8,6 @@ import {
   selectionHint,
   type SelectionState,
 } from "./selection";
-
-export function AnalysisStatus({ limits, adjust }: { limits: LimitsStatus; adjust: () => void }) {
-  if (limits === "draft")
-    return (
-      <div className="banner" role="status">
-        <span>Save or reset your calibration to continue.</span>
-        <button type="button" onClick={adjust}>Adjust the grid</button>
-      </div>
-    );
-  return (
-    <div className="banner" role="status">
-      {limits === "checking"
-        ? "Checking track limits. You can still select cars manually."
-        : "Checking this computer…"}
-    </div>
-  );
-}
 
 type SelectionProps = SelectionState & {
   start: number;

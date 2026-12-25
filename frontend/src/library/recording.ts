@@ -109,17 +109,6 @@ export function editorSource(choice: AnalysisChoice) {
     const { data, headers } = await writeSetup<T>(current, suffix, init);
     return { data, version: requireVersion(headers.get(setupHeader), setupChanged) };
   }
-  async function checkLimits(video: Video, current: SavedSetup, signal: AbortSignal) {
-    const { data, headers } = await writeSetup<Cal | null>(current, "/calibration/backfill-limits", {
-      method: "POST",
-      body: current.data,
-      signal,
-    });
-    if (data) return { data, version: requireVersion(headers.get(setupHeader), setupChanged) };
-    // Another window may have completed the first check. Only accept its matching outline.
-    const latest = await metadata(signal);
-    return completedLimits(video, current.data, latest.video) ? latest.setup : null;
-  }
   async function readSetup<T>(setup: SavedSetup, path: string, init: ApiRequest) {
     const expected = requireVersion(setup.version, setupChanged);
     try {
@@ -203,7 +192,7 @@ export function editorSource(choice: AnalysisChoice) {
   }
   return {
     ...choice, base, key: JSON.stringify([sessionId, runId, id]),
-    request, metadata, open, saveSetup, checkLimits, projection, findCars, checkSetup, report, refresh, download, rename, track,
+    request, metadata, open, saveSetup, projection, findCars, checkSetup, report, refresh, download, rename, track,
   };
 }
 
@@ -258,36 +247,3 @@ export const liveLapPath = ({ sessionId, runId }: ReportOwner, lap: Lap) =>
 const emptyCal: Cal = { width: 0.5, height: 0.5, points: [], finish: [] };
 const recordingCal = (video: Video): Cal =>
   video.calibration ?? { ...emptyCal, ...video.timing };
-
-// A new lens invalidates the outline on disk and in any unfinished setup.
-export function withoutLimits(cal: Cal): Cal {
-  return cal.drive_mask || cal.limits_checked
-    ? { ...cal, drive_mask: null, limits_checked: false }
-    : cal;
-}
-
-// A limits check can change the outline without changing these inputs.
-export function calibrationInputs(video: Video, saved: Cal) {
-  const { drive_mask, limits_checked, ...cal } = saved;
-  return [
-    video.id,
-    video.width,
-    video.height,
-    video.frames,
-    video.fps,
-    video.source_start,
-    video.source_end,
-    video.lens,
-    saved.use_grid && video.grid,
-    cal,
-  ];
-}
-
-export function completedLimits(video: Video, saved: Cal, latest: Video) {
-  const current = latest.calibration;
-  if (!current?.limits_checked || saved.limits_checked || saved.drive_mask)
-    return null;
-  const before = JSON.stringify(calibrationInputs(video, saved));
-  const after = JSON.stringify(calibrationInputs(latest, current));
-  return before === after ? current : null;
-}

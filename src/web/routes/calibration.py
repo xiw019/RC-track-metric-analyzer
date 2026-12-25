@@ -2,17 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from concurrent.futures import Future
 
 import cv2
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request, Response
 
-from ...core.bird import FloorProjection, ProjectionInputs
+from ...core.bird import FloorProjection
 from ...core.grid_detection import detect_grid, grid_attempts, grid_views
 from ...core.seam_detection import detect_seams
 from ...core.tile_fit import fit_tiles, inspect_tiles
-from ...core.track_limits import detect_limits
 from ..measurements import matrix_for
 from ..schemas import (
     Calibration,
@@ -21,17 +19,10 @@ from ..schemas import (
 )
 from ..services import media
 from ..services.overhead import recording_overhead
-from ..services.calibration_edits import CalibrationEdits, SavedCalibration
+from ..services.calibration_edits import edited, suggest_limits
 from ..services.recording_store import RecordingStore
 from ..services.result_service import ResultService
 from .recordings import SETUP_HEADER, editor_recording, setup_header
-
-
-def _calibration_response(response: Response, saved: SavedCalibration | None):
-    if saved is None:
-        return None
-    response.headers[SETUP_HEADER] = saved.version
-    return saved.calibration
 
 
 def register_calibration(app: FastAPI, store: RecordingStore, results: ResultService):
@@ -152,21 +143,6 @@ def register_calibration(app: FastAPI, store: RecordingStore, results: ResultSer
         response.headers[SETUP_HEADER] = results.save_setup(recording, version, timing=body).version
         return body
 
-    def suggest_limits(plane):
-        try:
-            return detect_limits(media.read_frame(plane.video, plane.reference), plane)
-        except (ValueError, OSError, HTTPException, cv2.error, np.linalg.LinAlgError):
-            return None
-
-    def project_limits(video, folder, body, lens):
-        try:
-            return suggest_limits(FloorProjection(video, folder, body, matrix_for(body),
-                                                  inputs=ProjectionInputs(lens)))
-        except (ValueError, OSError, cv2.error, np.linalg.LinAlgError):
-            return None
-
-    edits = CalibrationEdits(project_limits, results.save_setup)
-
     @app.put('/api/videos/{video_id}/calibration')
     def save_calibration(body: Calibration, response: Response, auto_limits: bool = False,
                          recording=selected, version: str | None = setup_header):
@@ -179,8 +155,6 @@ def register_calibration(app: FastAPI, store: RecordingStore, results: ResultSer
         try:
             matrix_for(body)
             if body.tile_points is not None:
-                if body.use_grid:
-                    raise ValueError('Turn off the preset grid to use custom tile points.')
                 tile, width, height = np.asarray(body.tile_points), 2 * body.width, 2 * body.height
                 if not np.allclose(tile[:4, :2], body.points, atol=0.01) or not np.allclose(
                     tile[:4, 2:], [[0, 0], [width, 0], [width, height], [0, height]]
@@ -192,23 +166,9 @@ def register_calibration(app: FastAPI, store: RecordingStore, results: ResultSer
             raise HTTPException(422, 'Could not fit these seams. Check the marked points.') from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc))
-        saved = edits.save(recording, body, version, auto_limits=auto_limits)
-        return _calibration_response(response, saved)
-
-    @app.post('/api/videos/{video_id}/calibration/backfill-limits')
-    async def backfill_limits(body: Calibration, response: Response, recording=selected,
-                              version: str | None = setup_header):
-        outcome = await asyncio.to_thread(edits.backfill, recording, body, version)
-        if not isinstance(outcome, Future):
-            return _calibration_response(response, outcome)
-        # Each request may run on a different loop. A disconnect must leave
-        # the shared worker and the other requests alive, even on failure.
-        local = asyncio.wrap_future(outcome)
-        try:
-            return _calibration_response(response, await asyncio.shield(local))
-        except asyncio.CancelledError:
-            local.add_done_callback(lambda done: None if done.cancelled() else done.exception())
-            raise
+        cal = edited(recording, body, version, auto_limits=auto_limits)
+        response.headers[SETUP_HEADER] = results.save_setup(recording, version, calibration=cal).version
+        return cal
 
     @app.put('/api/videos/{video_id}/calibration/finish')
     def overhead_finish(body: OverheadLine, response: Response, recording=selected,
@@ -222,7 +182,7 @@ def register_calibration(app: FastAPI, store: RecordingStore, results: ResultSer
             raise HTTPException(422, 'Calibrate the track first.')
         try:
             plane = FloorProjection(path, recording.folder, cal, matrix_for(cal),
-                                    inputs=ProjectionInputs(setup.lens))
+                                    lens=setup.lens)
             if plane.plane_key != body.plane_key:
                 raise HTTPException(409, 'Calibration changed. Reopen the overhead view.')
             line = TimingLine(

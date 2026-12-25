@@ -586,7 +586,7 @@ class ActivityApiTests(unittest.TestCase):
         for link in links:
             self.assertEqual(list((studio / link).iterdir()), [])
             metadata = self.client.get('/api/videos/' + link).raise_for_status().json()
-            for field in ('calibration', 'timing', 'lens', 'grid'):
+            for field in ('calibration', 'timing', 'lens'):
                 self.assertIsNone(metadata[field])
         self.calibrate(calibration, links[0])
         for link in links[1:]:

@@ -69,9 +69,5 @@ class Calibration(TimingLine):
     height: float = Field(gt=0, le=1000)
     finish: list[tuple[float, float]] = Field(default_factory=list, max_length=2)
     reference: int = Field(default=0, ge=0)
-    use_grid: bool = True
     drive_mask: DriveMask | None = None
-    # True once automatic detection has run for this projection, or the driver
-    # saved or cleared the limits. Calibrations from before 0.4.5 are detected once.
-    limits_checked: bool = False
     tile_points: list[tuple[float,float,int,int]] | None = Field(default=None, min_length=12, max_length=96)

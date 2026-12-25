@@ -6,7 +6,7 @@ import { inspectGrid, useGridEdits } from "./useGridEdits";
 
 // Fit the saved points, including corrections, rather than running detection again.
 export function useVerifiedGrid(editor: EditorSource, saved: Cal, enabled: boolean) {
-  const wanted = enabled && !!saved.tile_points?.length && !saved.use_grid;
+  const wanted = enabled && !!saved.tile_points?.length;
   const { data: fit } = useResource(wanted && (async (signal) =>
     ({ saved, data: await inspectGrid(editor, saved, signal) })), saved);
   return useGridEdits(

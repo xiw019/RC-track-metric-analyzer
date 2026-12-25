@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 import numpy as np
 
 from ...analysis.metrics import car_summary
-from ...core.bird import ProjectionInputs, TrackPlane
+from ...core.bird import TrackPlane
 from ...core.drivable import mask_origin
 from ..measurements import analyse, matrix_for, measure_samples
 from . import media
@@ -374,7 +374,7 @@ def _lap_trace(source, video, rows, start, end):
 def _plane(recording, raw, setup):
     cal = setup.calibration
     return TrackPlane(recording.path, recording.folder, cal, matrix_for(cal),
-                      frame_range=media.tracked_range(raw), inputs=ProjectionInputs(setup.lens))
+                      frame_range=media.tracked_range(raw), lens=setup.lens)
 
 
 def _report_video(raw, link):

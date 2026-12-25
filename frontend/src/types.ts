@@ -46,11 +46,9 @@ export type Car = {
 export type Cal = {
   drive_mask?: { outer: Point[]; holes: Point[][] } | null;
   // Set once automatic limit detection ran, or the limits were saved or cleared.
-  limits_checked?: boolean;
   tile_points?: [number, number, number, number][] | null;
   reference?: number;
   finish_reference?: number;
-  use_grid?: boolean;
   points: Point[];
   width: number;
   height: number;
@@ -60,7 +58,6 @@ export type Video = {
   source_start?: number;
   source_end?: number;
   timing?: Pick<Cal, "finish" | "finish_reference"> | null;
-  grid?: Point | null;
   lens?: { rms: number; views: number; K: number[][]; D: number[] } | null;
   id: string;
   name: string;

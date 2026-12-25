@@ -28,16 +28,14 @@ export function effectiveEngine(
   };
 }
 
-export type LimitsStatus = "ready" | "checking" | "draft";
 export type AnalysisControls = ReturnType<typeof analysisControls>;
 
-// Manual selection and playback do not depend on the computer or outline check.
+// Manual selection and playback do not depend on the computer.
 export function analysisControls(
   { options, info, error }: { options: EngineOptions; info: DeviceInfo | null; error: string },
-  limits: LimitsStatus,
 ) {
   const engine = effectiveEngine(options, info);
-  const ready = limits === "ready" && !!(info || error);
+  const ready = !!(info || error);
   return {
     engine, ready,
     // Explicit car search remains available when automatic recovery is off.

@@ -144,7 +144,7 @@ class StudioTests(unittest.TestCase):
         indices = corners + [(i,j) for i in range(1,6) for j in range(1,4)]
         tiles = [[20+20*i,10+20*j,i,j] for i,j in indices]
         body = dict(points=[p[:2] for p in tiles[:4]], width=3, height=2,
-                    use_grid=False, tile_points=tiles)
+                    tile_points=tiles)
         response = self.client.put(url+'/calibration',json=body)
         self.assertEqual(response.status_code,200,response.text)
         self.assertEqual(response.json()['tile_points'],tiles)
@@ -163,7 +163,7 @@ class StudioTests(unittest.TestCase):
         for change in (dict(reference=15),dict(width=1.25),dict(height=100)):
             self.assertEqual(self.client.post(url+'/calibration/detect',json=draft|change).status_code,422)
         self.assertEqual(self.client.get(url).json()['calibration']['reference'],0)
-        for changes in [dict(use_grid=True),dict(width=2),dict(tile_points=tiles[:11]),
+        for changes in [dict(width=2),dict(tile_points=tiles[:11]),
                         dict(tile_points=tiles+[tiles[-1]])]:
             self.assertEqual(self.client.put(url+'/calibration',json=body | changes).status_code,422)
         self.assertEqual(self.client.get(url).json()['calibration']['tile_points'],tiles)
@@ -206,7 +206,7 @@ class StudioTests(unittest.TestCase):
             self.assertFalse(any(call.kwargs['dotted'] for call in detect.call_args_list))
         self.assertIsNone(self.client.get(url).json()['calibration'])
         # The draft is a valid calibration when the user saves it.
-        body = {k: draft[k] for k in ('points','width','height','reference','tile_points')} | dict(use_grid=False)
+        body = {k: draft[k] for k in ('points','width','height','reference','tile_points')}
         self.assertEqual(self.client.put(url+'/calibration',json=body).status_code,200)
         # The test clip has no floor. A grid that cannot be fitted is refused too.
         self.assertEqual(self.client.post(url+'/calibration/auto').status_code,422)
@@ -283,7 +283,7 @@ class StudioTests(unittest.TestCase):
         def submit():
             return self.client.post(url+'/lens',files={'file':('board.avi',self.payload,'video/x-msvideo')})
         with patch('src.web.routes.recordings.calibrate_video',return_value=lens) as estimate:
-            self.assertEqual(submit().json(), lens)
+            self.assertEqual(submit().json(), dict(lens=lens, calibration=None))
             self.assertEqual(estimate.call_args.args[1:],(160,100))
             self.assertFalse(estimate.call_args.args[0].exists())
         self.assertEqual(submit().status_code,422)
@@ -291,7 +291,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.client.delete(url+'/lens').status_code,200)
         self.assertIsNone(self.client.get(url).json()['lens'])
 
-    def test_lens_change_resets_the_limits_in_the_same_revision(self):
+    def test_lens_change_finds_the_limits_again_in_the_same_revision(self):
         url = f'/api/videos/{self.id}'
         lens = dict(K=[[150.,0.,80.],[0.,150.,50.],[0.,0.,1.]],D=[-.04,0.,0.,0.,0.],
                     width=160,height=100,rms=.25,views=15)
@@ -299,7 +299,10 @@ class StudioTests(unittest.TestCase):
         cal = dict(points=[[20,20],[100,20],[100,70],[20,70]], width=.8, height=.5, drive_mask=mask)
         self.client.put(url+'/calibration', json=cal).raise_for_status()
         recording = self.client.links[self.id]
-        with patch('src.web.routes.recordings.calibrate_video', return_value=lens):
+        found = self.limits_fixture()[2]
+        outline = found.model_dump(mode='json')
+        with patch('src.web.routes.recordings.calibrate_video', return_value=lens), \
+                patch('src.web.services.calibration_edits.detect_limits', return_value=found):
             changes = [lambda: self.client.post(url+'/lens', files={'file':('board.avi',self.payload,'video/x-msvideo')}),
                        lambda: self.client.delete(url+'/lens')]
             for change, expected in zip(changes, (lens, None)):
@@ -311,7 +314,8 @@ class StudioTests(unittest.TestCase):
                 saved = recording.setup()
                 self.assertEqual((saved.revision, reply.headers['X-RC-Setup']), (before.revision + 1, saved.version))
                 self.assertEqual(saved.lens, expected)
-                self.assertEqual((saved.calibration.drive_mask, saved.calibration.limits_checked), (None, False))
+                self.assertEqual(reply.json(), dict(lens=expected, calibration=saved.calibration.model_dump(mode='json')))
+                self.assertEqual(saved.calibration.drive_mask, found)
 
     def peer_setup(self, **documents):
         # Another window commits a setup edit, which moves the revision.
@@ -329,183 +333,46 @@ class StudioTests(unittest.TestCase):
         found = DriveMask(outer=[[-.15,-.15],[1.3,-.15],[1.3,.75],[-.15,.75]])
         return url, saved, found
 
-    def test_backfill_checks_old_calibration_once_even_when_no_limits_found(self):
-        url, saved, found = self.limits_fixture()
-        endpoint = url + '/backfill-limits'
-        for mask in (found, None):
-            with self.subTest(found=bool(mask)), patch('src.web.routes.calibration.detect_limits',
-                                                       return_value=mask) as detect:
-                self.peer_setup(calibration=saved)
-                expected = dict(saved, limits_checked=True, drive_mask=mask and mask.model_dump(mode='json'))
-                response = self.client.post(endpoint, json=saved)
-                self.assertEqual(response.status_code, 200, response.text)
-                self.assertEqual(response.json(), expected)
-                self.assertIsNone(self.client.post(endpoint, json=expected).raise_for_status().json())
-                self.assertEqual(self.saved_calibration(), expected)
-                detect.assert_called_once()
-
-    def test_backfill_skips_missing_changed_drawn_and_cleared_calibrations(self):
-        url, saved, found = self.limits_fixture()
-
-        def skip(body):
-            before = self.client.links[self.id].setup()
-            response = self.client.post(url + '/backfill-limits', json=body)
-            self.assertEqual(response.status_code, 200, response.text)
-            self.assertIsNone(response.json())
-            self.assertEqual(self.client.links[self.id].setup(), before)
-
-        with patch('src.web.routes.calibration.detect_limits') as detect:
-            skip(saved)
-            self.peer_setup(calibration=dict(saved, width=1.2))
-            skip(saved)
-            for mask in (found.model_dump(mode='json'), None):
-                current = self.client.put(url, json=dict(saved, drive_mask=mask)).raise_for_status().json()
-                skip(current)
-                skip(saved)
-            detect.assert_not_called()
-
-    def test_backfill_and_legacy_save_reject_changes_during_detection(self):
+    def test_save_rejects_changes_during_detection(self):
         url, saved, found = self.limits_fixture()
         lens = dict(K=[[150.,0.,80.],[0.,150.,50.],[0.,0.,1.]], D=[-.04,0.,0.,0.,0.],
                     width=160, height=100, rms=.25, views=15)
-        for method, suffix, status in [('PUT', '?auto_limits=true', 409), ('POST', '/backfill-limits', 200)]:
-            for field, value in [('width', 1.2), ('finish', [[40,20],[40,70]]), ('lens', lens)]:
-                with self.subTest(method=method, field=field):
-                    self.peer_setup(calibration=saved, lens=None)
-                    newer = saved if field == 'lens' else {**saved, field: value}
+        moved = dict(saved, width=1.1)
+        for field, value in [('width', 1.2), ('finish', [[40,20],[40,70]]), ('lens', lens)]:
+            with self.subTest(field=field):
+                self.peer_setup(calibration=saved, lens=None)
+                newer = saved if field == 'lens' else {**saved, field: value}
 
-                    def update(*args):
-                        # A peer commits after the old projection was read but before its mask is saved.
-                        if field == 'lens':
-                            self.peer_setup(lens=lens)
-                        else:
-                            self.peer_setup(calibration=newer)
-                        return found
+                def update(*args):
+                    # A peer commits after the old projection was read but before its mask is saved.
+                    self.peer_setup(**(dict(lens=lens) if field == 'lens' else dict(calibration=newer)))
+                    return found
 
-                    with patch('src.web.routes.calibration.detect_limits', side_effect=update) as detect:
-                        response = self.client.request(method, url + suffix, json=saved)
-                    self.assertEqual(response.status_code, status, response.text)
-                    if method == 'POST':
-                        self.assertIsNone(response.json())
-                    else:
-                        self.assertEqual(response.headers['X-RC-Conflict'], 'setup')
-                    detect.assert_called_once()
-                    self.assertEqual(self.saved_calibration(), newer)
-                    self.assertEqual(self.client.links[self.id].setup().lens, lens if field == 'lens' else None)
+                with patch('src.web.services.calibration_edits.detect_limits', side_effect=update) as detect:
+                    response = self.client.put(url + '?auto_limits=true', json=moved)
+                self.assertEqual(response.status_code, 409, response.text)
+                self.assertEqual(response.headers['X-RC-Conflict'], 'setup')
+                detect.assert_called_once()
+                self.assertEqual(self.saved_calibration(), newer)
+                self.assertEqual(self.client.links[self.id].setup().lens, lens if field == 'lens' else None)
 
-    def overlapping_backfills(self, url, saved, outcome, during=None):
-        from src.web.services.calibration_edits import CalibrationEdits
-        endpoint = url + '/backfill-limits'
-        entered, joined, release = threading.Event(), threading.Event(), threading.Event()
-        backfill = CalibrationEdits.backfill
-
-        def mark_joined(*args):
-            outcome = backfill(*args)
-            joined.set()
-            return outcome
-
-        def pause(*args):
-            entered.set()
-            self.assertTrue(release.wait(10))
-            if isinstance(outcome, Exception):
-                raise outcome
-            return outcome
-
-        with patch('src.web.routes.calibration.detect_limits', side_effect=pause) as detect, \
-                ThreadPoolExecutor(3) as pool:
-            first = pool.submit(self.client.post, endpoint, json=saved)
-            try:
-                self.assertTrue(entered.wait(5))
-                # The second request has joined the running check before anything else happens.
-                with patch.object(CalibrationEdits, 'backfill', mark_joined):
-                    second = pool.submit(self.client.post, endpoint, json=saved)
-                    self.assertTrue(joined.wait(5))
-                if during:
-                    pool.submit(during).result(timeout=5)
-            finally:
-                release.set()
-        self.assertEqual(detect.call_count, 1)
-        return first, second
-
-    def test_overlapping_backfills_detect_limits_once(self):
+    def test_limits_are_found_once_per_projection(self):
         url, saved, found = self.limits_fixture()
-
-        def stale():
-            response = self.client.post(url + '/backfill-limits', json=dict(saved, width=1.2))
-            self.assertEqual(response.status_code, 200)
-            self.assertIsNone(response.json())
-
-        for mask in (found, None):
-            with self.subTest(found=bool(mask)):
-                self.peer_setup(calibration=saved)
-                expected = dict(saved, limits_checked=True, drive_mask=mask and mask.model_dump(mode='json'))
-                for request in self.overlapping_backfills(url, saved, mask, stale):
-                    response = request.result(timeout=5)
-                    self.assertEqual(response.status_code, 200)
-                    self.assertEqual(response.json(), expected)
-                self.assertEqual(self.saved_calibration(), expected)
-
-    def test_explicit_clear_supersedes_both_backfills(self):
-        url, saved, found = self.limits_fixture()
-        self.peer_setup(calibration=saved)
-
-        def clear():
-            self.client.put(url, json=dict(saved, drive_mask=None)).raise_for_status()
-
-        for request in self.overlapping_backfills(url, saved, found, clear):
-            response = request.result(timeout=5)
-            self.assertEqual(response.status_code, 200)
-            self.assertIsNone(response.json())
-        self.assertEqual(self.saved_calibration(), dict(saved, limits_checked=True))
-
-    def test_failed_backfill_releases_waiters_and_allows_retry(self):
-        url, saved, found = self.limits_fixture()
-        self.peer_setup(calibration=saved)
-        first, second = self.overlapping_backfills(url, saved, RuntimeError('detector failed'))
-        with self.assertRaisesRegex(RuntimeError, 'detector failed'):
-            first.result(timeout=5)
-        error = second.exception(timeout=5)
-        if error is None:
-            self.assertIsNone(second.result().json())
-        else:
-            self.assertIsInstance(error, RuntimeError)
-            self.assertIn('detector failed', str(error))
-        self.assertEqual(self.saved_calibration(), saved)
-        with patch('src.web.routes.calibration.detect_limits', return_value=found) as retry:
-            result = self.client.post(url + '/backfill-limits', json=saved).raise_for_status()
-            self.assertEqual(result.json()['drive_mask'], found.model_dump(mode='json'))
-            retry.assert_called_once()
-
-    def test_backfill_yields_to_explicit_projection_save_even_if_it_finishes_first(self):
-        url, saved, found = self.limits_fixture()
-        self.peer_setup(calibration=saved)
-        entered = [threading.Event(), threading.Event()]
-        release = [threading.Event(), threading.Event()]
-
-        def pause(*args):
-            index = 1 if entered[0].is_set() else 0
-            entered[index].set()
-            self.assertTrue(release[index].wait(10))
-            return None if index else found
-
-        with patch('src.web.routes.calibration.detect_limits', side_effect=pause), ThreadPoolExecutor(2) as pool:
-            reading = pool.submit(self.client.post, url + '/backfill-limits', json=saved)
-            try:
-                self.assertTrue(entered[0].wait(5))
-                writing = pool.submit(self.client.put, url + '?auto_limits=true', json=dict(saved, width=1.2))
-                self.assertTrue(entered[1].wait(5))
-                release[0].set()
-                skipped = reading.result(timeout=5)
-                interim = self.saved_calibration()
-            finally:
-                for event in release:
-                    event.set()
-            updated = writing.result(timeout=5)
-        self.assertEqual((skipped.status_code, updated.status_code), (200, 200))
-        self.assertIsNone(skipped.json())
-        self.assertEqual(interim, saved)
-        self.assertEqual(updated.json(), dict(saved, width=1.2, limits_checked=True))
-        self.assertEqual(self.saved_calibration(), updated.json())
+        outline = found.model_dump(mode='json')
+        with patch('src.web.services.calibration_edits.detect_limits', return_value=found) as detect:
+            first = self.client.put(url + '?auto_limits=true', json=saved).json()
+            self.assertEqual(first['drive_mask'], outline)
+            # The driver clears the limits. Later saves of this projection keep that choice.
+            cleared = self.client.put(url, json=dict(first, drive_mask=None)).json()
+            self.assertIsNone(cleared['drive_mask'])
+            self.assertIsNone(self.client.put(url + '?auto_limits=true', json=cleared).json()['drive_mask'])
+            detect.assert_called_once()
+            self.assertEqual(self.client.put(url + '?auto_limits=true', json=dict(cleared, width=1)).json()['drive_mask'], outline)
+            self.assertEqual(detect.call_count, 2)
+            # An outline of the previous projection does not fit the new one.
+            detect.return_value = None
+            self.assertIsNone(self.client.put(url, json=dict(first, width=1.3)).json()['drive_mask'])
+            self.assertEqual(detect.call_count, 3)
 
     def test_detect_limits_on_first_save_and_preview_without_overwriting(self):
         from src.core.drivable import DriveMask
@@ -513,12 +380,12 @@ class StudioTests(unittest.TestCase):
         cal = dict(points=[[20,20],[100,20],[100,70],[20,70]], width=.8, height=.5)
         first = DriveMask(outer=[[-.15,-.15],[1.3,-.15],[1.3,.75],[-.15,.75]])
         auto = url + '/calibration?auto_limits=true'
-        with patch('src.web.routes.calibration.detect_limits', return_value=first):
+        with patch('src.web.services.calibration_edits.detect_limits', return_value=first):
             saved = self.client.put(auto, json=cal).json()
         self.assertEqual(saved['drive_mask'], first.model_dump(mode='json'))
         manual = dict(outer=[[0,0],[.8,0],[.8,.5],[0,.5]], holes=[])
         self.client.put(url+'/calibration', json=dict(cal, drive_mask=manual)).raise_for_status()
-        with patch('src.web.routes.calibration.detect_limits', return_value=first):
+        with patch('src.web.services.calibration_edits.detect_limits', return_value=first):
             view = self.client.get(url+'/limits?detect=true').json()
             self.assertEqual(view['suggestedLimits'], saved['drive_mask'])
             for point in first.outer:
@@ -536,46 +403,10 @@ class StudioTests(unittest.TestCase):
             self.assertIsNone(removed['drive_mask'])
             self.assertIsNone(self.client.put(auto, json=cal).json()['drive_mask'])
 
-    def test_detect_limits_once_for_calibrations_saved_before_detection(self):
-        from src.core.drivable import DriveMask
-        url = f'/api/videos/{self.id}'
-        cal = dict(points=[[20,20],[100,20],[100,70],[20,70]], width=.8, height=.5)
-        auto = url + '/calibration?auto_limits=true'
-        found = DriveMask(outer=[[-.15,-.15],[1.3,-.15],[1.3,.75],[-.15,.75]])
-        self.client.put(url+'/calibration', json=cal).raise_for_status()
-        # A calibration from 0.4.4 has neither limits nor the checked flag.
-        legacy = self.saved_calibration()
-        legacy.pop('limits_checked')
-        self.peer_setup(calibration=legacy)
-        self.assertFalse(self.client.get(url).json()['calibration']['limits_checked'])
-        with patch('src.web.routes.calibration.detect_limits', return_value=found) as detect:
-            saved = self.client.put(auto, json=cal).json()
-            self.assertEqual(saved['drive_mask'], found.model_dump(mode='json'))
-            self.assertTrue(saved['limits_checked'])
-            # The driver clears the limits. Later saves never detect them again.
-            cleared = self.client.put(url+'/calibration', json=dict(saved, drive_mask=None)).json()
-            self.assertIsNone(cleared['drive_mask'])
-            self.assertIsNone(self.client.put(auto, json=cleared).json()['drive_mask'])
-            self.assertEqual(detect.call_count, 1)
-            # A new projection invalidates the decision and detects again.
-            moved = self.client.put(auto, json=dict(cleared, width=1)).json()
-            self.assertEqual(moved['drive_mask'], found.model_dump(mode='json'))
-            self.assertEqual(detect.call_count, 2)
-        with patch('src.web.routes.calibration.detect_limits', return_value=None) as detect:
-            # Nothing found is also a decision. Opening the recording again does not retry.
-            missing = self.client.put(url+'/calibration', json=dict(moved, drive_mask=None, width=.8)).json()
-            missing['limits_checked'] = False
-            self.peer_setup(calibration=missing)
-            first = self.client.put(auto, json=missing).json()
-            self.assertIsNone(first['drive_mask'])
-            self.assertTrue(first['limits_checked'])
-            self.client.put(auto, json=first).raise_for_status()
-            self.assertEqual(detect.call_count, 1)
-
     def test_boundary_failure_does_not_block_mapping(self):
         url = f'/api/videos/{self.id}'
         cal = dict(points=[[0,0],[100,0],[100,80],[0,80]], width=1, height=.8)
-        with patch('src.web.routes.calibration.detect_limits', side_effect=ValueError('no mat')):
+        with patch('src.web.services.calibration_edits.detect_limits', side_effect=ValueError('no mat')):
             result = self.client.put(url+'/calibration?auto_limits=true', json=cal)
             self.assertEqual(result.status_code, 200)
             self.assertIsNone(result.json()['drive_mask'])

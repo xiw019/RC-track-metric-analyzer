@@ -10,7 +10,6 @@ import { useWorkspaceNavigation } from "./flow/useWorkspaceNavigation";
 import { useTrackingJob } from "./analysis/useTrackingJob";
 import type { TrackingAction } from "./analysis/trackingRequest";
 import {
-  AnalysisStatus,
   SelectionActions,
   TrackingProgress,
 } from "./analysis/TrackingControls";
@@ -59,7 +58,6 @@ import { useReportRefresh } from "./calibration/useReportRefresh";
 import type { OpenEditor, ReportUpdate } from "./library/openRecording";
 const OverheadFinish = lazy(() => import("./calibration/OverheadFinish"));
 import { useCalibration, useTrackPreview } from "./calibration/useCalibration";
-import { useBackfillLimits } from "./calibration/useBackfillLimits";
 import { addMark } from "./calibration/marks";
 
 import GridInspector from "./calibration/GridInspector";
@@ -204,12 +202,8 @@ export default function Workspace({
     feedback.notify(result ? "Finish line saved. Lap times updated for all cars." : "Finish line saved.");
   }
 
-  const limits = useBackfillLimits(
-    calibration,
-    blocked || !!dialog || reportStale,
-  );
-  const controls = analysisControls(settings, limits);
-  const trackBird = useTrackPreview(initial, invalidate, mapping && canUseMap && !busy && limits === "ready");
+  const controls = analysisControls(settings);
+  const trackBird = useTrackPreview(initial, invalidate, mapping && canUseMap && !busy);
   const detection = useCarDetection({
     editor: initial, draft, playback, invalidate, controls, feedback,
     mode, blocked, editing: editing && !reportStale,
@@ -848,7 +842,7 @@ export default function Workspace({
       )}
       {feedback.banner}
       {!locked && !controls.ready && mode === "select" && (
-        <AnalysisStatus limits={limits} adjust={adjustGrid} />
+        <div className="banner" role="status">Checking this computer…</div>
       )}
       {job && (
         <TrackingProgress

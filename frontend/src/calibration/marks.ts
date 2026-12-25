@@ -18,7 +18,7 @@ type Tool = keyof typeof markTools;
 // Changing the rectangle invalidates fitted tiles. Editing a finish does not.
 export function replaceMarks(cal: Cal, tool: Tool, points: Point[]): Cal {
   if (tool === "finish") return { ...cal, finish: points };
-  return { ...cal, points, use_grid: false, tile_points: null };
+  return { ...cal, points, tile_points: null };
 }
 
 export function addMark(cal: Cal, tool: Tool, frame: number, point: Point) {

@@ -78,7 +78,6 @@ try {
         width: 6,
         height: 3.2,
         finish: [[160, 10], [160, 60]],
-        use_grid: false,
         // A clipped corner distinguishes the two ends of the oval.
         drive_mask: {
           outer: [[7, 13.4], [13, 13.4], [13, 16.6], [7.4, 16.6], [7, 16.3]],
@@ -643,8 +642,6 @@ try {
   assert.deepEqual(calibrationWrites, []);
   const path = join(
     process.env.RC_STUDIO_DATA,
-    "users",
-    "local",
     "videos",
     "Oval.avi",
   );

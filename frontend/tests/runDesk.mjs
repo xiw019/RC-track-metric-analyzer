@@ -11,7 +11,7 @@ import { checkCarEdits, checkJobReset } from "./carEdits.browser.mjs";
 import { checkDriverMessages, checkGapScan, checkPartialTrack } from "./driverMessages.browser.mjs";
 import { checkFeedback } from "./feedback.browser.mjs";
 import { checkSparseReplay } from "./sparseReplay.browser.mjs";
-import { checkCorrection, checkReviewReadiness } from "./correction.browser.mjs";
+import { checkCorrection } from "./correction.browser.mjs";
 import { checkSelectionScan, checkFirstScan } from "./selectionScan.browser.mjs";
 import { checkDesk, deskLap } from "./desk.browser.mjs";
 import { checkSavedReport } from "./savedReport.browser.mjs";
@@ -330,7 +330,7 @@ try {
   await checkFresh(checkDialogSaves);
   await checkFresh(checkTrackingReconnect);
   await checkLimits({ page, opened, result, frame, openRun, button, writes, errors });
-  for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkJobReset, checkCorrection, checkReviewReadiness, checkSparseReplay, checkFeedback, checkDriverMessages, checkGapScan, checkPartialTrack, checkSelectionScan, checkFirstScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
+  for (const check of [checkSetupRead, checkSetupDuringJob, checkJobBoundary, checkSetupConflict, checkReportConflict, checkRefreshConflict, checkCarEdits, checkJobReset, checkCorrection, checkSparseReplay, checkFeedback, checkDriverMessages, checkGapScan, checkPartialTrack, checkSelectionScan, checkFirstScan, checkJobRecovery, checkStartup, checkStartupReload, checkRunReturn, checkLibraryReuse]) {
     await checkFresh(check);
   }
   assert.deepEqual(errors, []);

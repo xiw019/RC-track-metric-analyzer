@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 from fastapi import HTTPException
 
-from ...core.bird import ProjectionInputs, TrackPlane
+from ...core.bird import TrackPlane
 from ...core.drivable import mask_origin
 from ..measurements import matrix_for
 from .recording_store import Recording, RecordingStore
@@ -31,7 +31,7 @@ def recording_overhead(store: RecordingStore, recording: Recording, version: str
                 cal,
                 matrix_for(cal),
                 frame_range=(cal.reference, cal.reference),
-                inputs=ProjectionInputs(setup.lens),
+                lens=setup.lens,
             )
             suggestion = suggest(plane) if suggest else None
             boundary = list(cal.drive_mask.outer) if cal.drive_mask else []

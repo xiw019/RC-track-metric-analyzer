@@ -1,5 +1,5 @@
 import { calibrationFrame, type EditorStep } from "../flow/navigation.ts";
-import { calibrationInputs, tracksVersion, type EditorReport, type SavedSetup } from "./recording.ts";
+import { tracksVersion, type EditorReport, type SavedSetup } from "./recording.ts";
 import { clipRange } from "../activity/model.ts";
 import type { Cal, Car, Result, Video } from "../types";
 
@@ -22,7 +22,7 @@ type Setup = EditorStep & AnalysisInputs & {
   cal: Cal;
 };
 
-export type Draft = Setup & { basis: ReturnType<typeof basis> };
+export type Draft = Setup & { basis: string };
 
 export function selectionChanged(
   video: Video,
@@ -48,24 +48,11 @@ export function selectionChanged(
 
 // Only retain the editable inputs. Never keep a recording or its samples alive.
 function basis(video: Video, result: EditorReport | null, { data: saved, version }: SavedSetup) {
-  const { drive_mask, limits_checked } = saved;
-  return {
-    version,
-    recording: JSON.stringify([
-      ...calibrationInputs(video, saved),
-      result && [result[tracksVersion], result.start_frame, result.end_frame, savedBoxes(result)],
-    ]),
-    limits:
-      drive_mask || limits_checked
-        ? JSON.stringify([limits_checked, drive_mask])
-        : undefined,
-  };
-}
-
-// Match the projection that owns the outline. Finish edits keep the same floor.
-function projection(cal: Cal) {
-  const { points, width, height, reference, tile_points, use_grid } = cal;
-  return JSON.stringify([points, width, height, reference, tile_points, use_grid]);
+  const { id, width, height, frames, fps, source_start, source_end, lens } = video;
+  return JSON.stringify([
+    version, id, width, height, frames, fps, source_start, source_end, lens, saved,
+    result && [result[tracksVersion], result.start_frame, result.end_frame, savedBoxes(result)],
+  ]);
 }
 
 export function calibrationDraft(cal: Cal | undefined, saved: Cal) {
@@ -90,24 +77,7 @@ export function restoreDraft(
   snapshot: SavedSetup,
 ) {
   if (!draft) return;
-  const current = basis(video, result, snapshot);
-  if (current.recording !== draft.basis.recording) return;
-  const saved = snapshot.data;
-  let { cal } = draft;
-  if (current.limits !== draft.basis.limits) {
-    // A first check may finish after the driver leaves the recording.
-    if (draft.basis.limits || !saved.limits_checked || !saved.points.length)
-      return;
-    if (
-      !cal.drive_mask &&
-      !cal.limits_checked &&
-      projection(cal) === projection(saved)
-    ) {
-      const { finish, finish_reference } = cal;
-      cal = { ...saved, finish };
-      if (finish_reference !== saved.finish_reference) cal.finish_reference = finish_reference;
-    }
-  } else if (current.version !== draft.basis.version) return;
-  const frame = calibrationFrame(draft.mode, cal);
-  return { ...draft, basis: current, cal, frame: frame ?? draft.start };
+  if (draft.basis !== basis(video, result, snapshot)) return;
+  const frame = calibrationFrame(draft.mode, draft.cal);
+  return { ...draft, frame: frame ?? draft.start };
 }

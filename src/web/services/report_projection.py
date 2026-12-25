@@ -34,9 +34,7 @@ class ProjectionKey(NamedTuple):
 def projection_key(source: ReportSource, raw, setup: Setup) -> ProjectionKey:
     # The camera fit survives edits to a finish line or a driving boundary.
     cal = setup.calibration
-    geometry = cal.model_dump(mode='json', exclude={
-        'finish', 'finish_reference', 'drive_mask', 'limits_checked',
-    })
+    geometry = cal.model_dump(mode='json', exclude={'finish', 'finish_reference', 'drive_mask'})
     interval = tracked_range(raw)
     inputs = [3, asdict(source.source), interval, raw['video'], geometry, setup.lens]
     digest = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode())

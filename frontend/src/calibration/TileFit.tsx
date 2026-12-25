@@ -1,6 +1,6 @@
 import { ReferenceFrame, useReferenceFrame, videoFrame } from "./ReferenceFrame";
 import ZoomControls from "./ZoomControls";
-import {type Tie,type Entry,checkRows,seedFromGrid,tileMap} from "./tileGeometry";
+import {type Tie,type Entry,checkRows,tileMap} from "./tileGeometry";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useSaveDialog } from "../useSaveDialog";
 import EditorDialog from "./EditorDialog";
@@ -29,7 +29,6 @@ type Props = {
   cal: Cal;
   onApply: (candidate: Cal) => Promise<void>;
   locked: boolean;
-  fromGrid?: boolean;
 };
 type Snapshot = { rows: Entry[]; active: number };
 export default function TileFit({
@@ -38,11 +37,8 @@ export default function TileFit({
   cal,
   onApply,
   locked,
-  fromGrid,
 }: Props) {
   const [editing, setEditing] = useState<Cal | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [problem, setProblem] = useState("");
   const map = useMemo(
     () => tileMap(editing ?? cal, video),
     [editing, cal, video],
@@ -50,61 +46,38 @@ export default function TileFit({
   // The seam detector accepts up to 64 whole tiles on each side.
   const searchFromCorners =
     !!map && !cal.tile_points?.length && cal.width <= 32 && cal.height <= 32;
-  async function open() {
-    if (!fromGrid) {
-      setEditing(cal);
-      return;
-    }
-    setProblem("");
-    setLoading(true);
-    try {
-      const grid = await inspectGrid(editor, cal);
-      setEditing(seedFromGrid(grid, cal));
-    } catch (e) {
-      setProblem((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }
   return (
     <>
       <button
         type="button"
         className="tf-open"
-        disabled={locked || loading || (!fromGrid && !map)}
-        onClick={() => void open()}
+        disabled={locked || !map}
+        onClick={() => setEditing(cal)}
         title={
-          fromGrid
-            ? "Use four measured corners to search for seams again"
-            : map
-              ? "Use tile intersections to refine this reference frame"
-              : "Mark four corners and enter whole numbers of 50 cm tiles."
+          map
+            ? "Use tile intersections to refine this reference frame"
+            : "Mark four corners and enter whole numbers of 50 cm tiles."
         }
       >
-        {loading ? (
-          <LoaderCircle className="spin" size={16} />
-        ) : fromGrid || searchFromCorners ? (
+        {searchFromCorners ? (
           <ScanSearch size={16} />
         ) : (
           <Grid3X3 size={16} />
         )}
-        {fromGrid
-          ? "RCP Tile Detection"
-          : cal.tile_points?.length
-            ? "Edit tile fit"
-            : searchFromCorners
-              ? "Find RCP tiles from corners"
-              : "Refine with 50 cm tiles"}
+        {cal.tile_points?.length
+          ? "Edit tile fit"
+          : searchFromCorners
+            ? "Find RCP tiles from corners"
+            : "Refine with 50 cm tiles"}
         {cal.tile_points?.length ? (
           <small>{cal.tile_points.length} points</small>
         ) : null}
         <ChevronRight size={15} />
       </button>
-      {problem && <small role="alert">{problem}</small>}
       {editing && map && (
         <TileEditor
-          {...{ map, editor, video, onApply, locked, fromGrid }}
-          autoDetect={fromGrid || searchFromCorners}
+          {...{ map, editor, video, onApply, locked }}
+          autoDetect={searchFromCorners}
           cal={editing}
           close={() => setEditing(null)}
         />
@@ -115,7 +88,6 @@ export default function TileFit({
 export function TileEditor({
   editor,
   map,
-  fromGrid,
   autoDetect,
   video,
   cal,
@@ -218,7 +190,7 @@ export function TileEditor({
     try {
       const result = await editor.request<{ points: Tie[] }>("/calibration/detect", {
         method: "POST",
-        body: { ...cal, points: corners, tile_points: null, use_grid: false },
+        body: { ...cal, points: corners, tile_points: null },
       });
       const combined = rows.slice();
       for (const [a, b, c, r] of result.points) {
@@ -394,9 +366,7 @@ export function TileEditor({
           <p>
             {moving
               ? "Click the new position. The tile coordinates stay the same."
-              : fromGrid
-                ? "Four blue corners come from the saved grid. Applying a new fit updates the manual scale. The original grid remains available."
-                : "Drag any mark to a seam or click an empty spot to add one. Check at least 12 points. The dashed grid is a guide."}
+              : "Drag any mark to a seam or click an empty spot to add one. Check at least 12 points. The dashed grid is a guide."}
           </p>
           <div className="tf-tools">
             <button

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { untrackedEditor } from "./limits.browser.mjs";
 import { editorHeaders } from "./manualLimits.browser.mjs";
 
 const version = "x-rc-setup";
@@ -17,34 +16,6 @@ async function save(page, label) {
   const response = page.waitForResponse("**/api/videos/*/calibration/finish");
   await button(page, label).click();
   return response;
-}
-
-async function checkPendingOutline(page, url, original) {
-  // A newly mapped source can have a saved outline before the browser sees
-  // the response. Opening Track must wait for that version to arrive.
-  await page.route(url + "/editor", (route) => untrackedEditor(route, true), { times: 1 });
-  const release = Promise.withResolvers();
-  await page.route(url + "/calibration/backfill-limits", async (route) => {
-    const headers = editorHeaders(route);
-    const response = await page.request.put(url + "/calibration", { headers, data: original });
-    try {
-      assert.ok(response.ok());
-      await button(page, "Track").click();
-      await page.locator(".track-above").waitFor();
-      release.resolve(response.headers()[version]);
-    } catch (error) {
-      release.reject(error);
-    } finally {
-      await route.fulfill({ response });
-    }
-  }, { times: 1 });
-  await page.reload();
-  const preview = page.waitForResponse(url + "/overhead");
-  await page.locator(".actRun .actOpen").first().click();
-  const [response, committed] = await Promise.all([preview, release.promise]);
-  assert.equal(response.request().headers()[version], committed);
-  assert.ok(response.ok());
-  await page.locator(".track-above img").waitFor();
 }
 
 export async function checkSetupConflict(page, origin) {
@@ -120,5 +91,4 @@ export async function checkSetupConflict(page, origin) {
     assert.ok(restored.ok());
     assert.deepEqual(await restored.json(), original);
   }
-  await checkPendingOutline(page, url, original);
 }

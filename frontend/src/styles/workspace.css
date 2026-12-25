@@ -84,9 +84,6 @@
     transform: rotate(360deg);
   }
 }
-.mini-grid {
-  gap: 8px;
-}
 .backToRuns {
   display: inline-flex;
   align-items: center;

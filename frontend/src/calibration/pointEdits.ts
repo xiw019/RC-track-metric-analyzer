@@ -55,6 +55,5 @@ export function withMarks(cal: Cal, marks: GridInspection["points"]): Cal {
     ...cal,
     points: cornersOf(marks),
     tile_points: marks,
-    use_grid: false,
   };
 }

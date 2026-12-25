@@ -21,7 +21,6 @@ export function initialGridSearch(
 ): GridSearch {
   if (
     video.calibration ||
-    video.grid ||
     !tiles ||
     cal.points.length ||
     cal.tile_points?.length ||
@@ -43,6 +42,5 @@ export function gridProposal(cal: Cal, found: Detection): Cal {
     height: found.height,
     reference: found.reference,
     tile_points: found.tile_points,
-    use_grid: false,
   };
 }

@@ -81,14 +81,6 @@ def _rectify(points, lens):
     return cv2.undistortPoints(pts[:, None, :], k, d, P=k).reshape(-1, 2)
 
 
-@dataclass(frozen=True, slots=True)
-class ProjectionInputs:
-    """The saved lens document and an optional floor grid for one camera projection."""
-
-    lens: dict | None = None
-    grid: dict | None = None
-
-
 def reference_pixels(matrix, lens, positions):
     """Camera pixels on the reference frame of floor positions in metres."""
     if not positions:
@@ -107,23 +99,12 @@ def reference_pixels(matrix, lens, positions):
 
 class FloorProjection:
     """Reference image geometry, independent of the replay crop and camera motion."""
-    def __init__(self, video, folder, cal, manual_matrix, *, inputs: ProjectionInputs | None = None):
+    def __init__(self, video, folder, cal, manual_matrix, *, lens: dict | None = None):
         self.video, self.folder = video, folder
-        inputs = inputs or ProjectionInputs()
-        # A grid measured on another file does not describe this camera.
-        self.lens = inputs.lens
-        self.grid = inputs.grid if cal.use_grid and inputs.grid and inputs.grid['file'] == file_key(video) else None
-        self.reference = 0 if self.grid else cal.reference
+        self.lens = lens
+        self.reference = cal.reference
         self.fit = None
-        marks = self.grid.get('intersections') if self.grid else cal.tile_points
-        if self.grid:
-            anchors = self.grid['pixels']
-            dest = np.float64(self.grid['tiles']) * .5
-            self.bounds = np.array(self.grid['shape']) * .5
-        else:
-            anchors = cal.points
-            dest = cv2.perspectiveTransform(np.float64(anchors)[:, None, :], manual_matrix)[:, 0, :] / 100.
-            self.bounds = None
+        marks = cal.tile_points
         if marks:
             cap = cv2.VideoCapture(str(video))
             try:
@@ -138,9 +119,9 @@ class FloorProjection:
             source = _rectify(accepted[:,:2], self.lens)
             self.corners = accepted[:,2:] * .5
         else:
-            source = _rectify(anchors, self.lens)
-            self.corners = dest
-            self.matrix = cv2.findHomography(source, dest, 0)[0]
+            source = _rectify(cal.points, self.lens)
+            self.corners = cv2.perspectiveTransform(np.float64(cal.points)[:, None, :], manual_matrix)[:, 0, :] / 100.
+            self.matrix = cv2.findHomography(source, self.corners, 0)[0]
         if self.matrix is None or not np.isfinite(self.matrix).all():
             raise ValueError('Could not map the track. Recalibrate using a larger rectangle.')
         z = self.matrix[2] @ (*source.mean(axis=0), 1.)
@@ -182,8 +163,8 @@ class GroundMotion:
 
 
 class TrackPlane(FloorProjection):
-    def __init__(self, video, folder, cal, manual_matrix, *, frame_range=None, inputs=None, progress=None):
-        super().__init__(video, folder, cal, manual_matrix, inputs=inputs)
+    def __init__(self, video, folder, cal, manual_matrix, *, frame_range=None, lens=None, progress=None):
+        super().__init__(video, folder, cal, manual_matrix, lens=lens)
         transforms, ok = motion(video, folder, self.reference, cal.points, frame_range,
                                 cal.finish_reference if cal.finish else None, progress)
         self.first, self.last = frame_range or (0, len(ok)-1)
@@ -195,20 +176,16 @@ class TrackPlane(FloorProjection):
         return self.ground.world(point, frame)
 
     def _viewport(self, cars, boundary=()):
-        if self.bounds is not None:
-            low, high = np.zeros(2), self.bounds.copy()
-            margin = .022 * max(high)
-        else:
-            low, high = self.corners.min(axis=0), self.corners.max(axis=0)
-            measured = [s['world'] for c in cars for s in c['samples']
-                        if s['observed'] and s['world'] is not None]
-            if measured:
-                points = np.asarray(measured)
-                a, b = np.percentile(points, [1, 99], axis=0)
-                pad = np.maximum(b-a, high-low)*.25
-                low = np.minimum(low, np.maximum(points.min(axis=0), a-pad))
-                high = np.maximum(high, np.minimum(points.max(axis=0), b+pad))
-            margin = .085 * max(high-low)
+        low, high = self.corners.min(axis=0), self.corners.max(axis=0)
+        measured = [s['world'] for c in cars for s in c['samples']
+                    if s['observed'] and s['world'] is not None]
+        if measured:
+            points = np.asarray(measured)
+            a, b = np.percentile(points, [1, 99], axis=0)
+            pad = np.maximum(b-a, high-low)*.25
+            low = np.minimum(low, np.maximum(points.min(axis=0), a-pad))
+            high = np.maximum(high, np.minimum(points.max(axis=0), b+pad))
+        margin = .085 * max(high-low)
         if boundary:
             limits = np.asarray(boundary)
             low = np.minimum(low, limits.min(axis=0))
@@ -282,10 +259,10 @@ class TrackPlane(FloorProjection):
                     old.unlink(missing_ok=True)
                 except OSError:
                     pass
-        source = 'Floor tile grid' if self.grid or self.fit else 'Manual four-point calibration'
+        source = 'Floor tile grid' if self.fit else 'Manual four-point calibration'
         output['bird'] = dict(image=f'/api/videos/{video_id}/bird/{key}.jpg', width=w, height=h,
                               planeKey=self.plane_key,
-                              gridOrigin=px([0., 0.] if self.grid or self.fit else self.corners[0]),
+                              gridOrigin=px([0., 0.] if self.fit else self.corners[0]),
                               fit=self.fit,
                               ppm=ppm, finish=[px(p) for p in self.finish],
                               reference=self.reference,

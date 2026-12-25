@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from fastapi import HTTPException
 
-from ...core.bird import ProjectionInputs, TrackPlane
+from ...core.bird import TrackPlane
 from ...core.drivable import drive_guard
 from ...core.frame_reader import median_background, read_frames, tracking_frames
 from ...core.refinement import review_gaps
@@ -31,7 +31,7 @@ class _Boundary:
     """Only inputs that affect whether a camera point can be driven on."""
 
     calibration: Calibration | None = None
-    inputs: ProjectionInputs | None = None
+    lens: dict | None = None
 
     @classmethod
     def of(cls, setup: Setup):
@@ -40,8 +40,8 @@ class _Boundary:
             return cls()
         # A finish outside the tracking interval can add a motion registration.
         # Keep that extra frame out of the driving test as well as the comparison.
-        cal = cal.model_copy(update={'finish': [], 'finish_reference': 0, 'limits_checked': False})
-        return cls(cal, ProjectionInputs(setup.lens))
+        cal = cal.model_copy(update={'finish': [], 'finish_reference': 0})
+        return cls(cal, setup.lens)
 
     def verify(self, recording: Recording):
         if self != self.of(recording.setup()):
@@ -241,7 +241,7 @@ class TrackingJobs:
                 cal,
                 matrix_for(cal),
                 frame_range=frame_range,
-                inputs=boundary.inputs,
+                lens=boundary.lens,
                 progress=progress,
             )
         return drive_guard(plane, cal.drive_mask)

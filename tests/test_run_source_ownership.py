@@ -173,7 +173,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
         corners = [(0, 0), (4, 0), (4, 2), (0, 2)]
         indices = corners + [(x, y) for x in range(1, 4) for y in range(3)]
         tiles = [[5 + x * 20, 5 + y * 20, x, y] for x, y in indices]
-        body = dict(self.corners, use_grid=False, tile_points=tiles)
+        body = dict(self.corners, tile_points=tiles)
         with patch('src.web.routes.calibration.fit_tiles') as fit:
             stale = self.client.put(self.urls[0] + '/calibration', headers=headers, json=body)
         self.assert_setup_conflict(stale)
@@ -197,33 +197,6 @@ class RunSourceOwnershipTests(unittest.TestCase):
         self.assertIsNone(current['lens'])
         self.assertEqual(current['calibration']['drive_mask'], mask)
         self.assertFalse(list(self.folder.glob('cal-*.avi')))
-
-    def test_backfill_only_returns_a_version_for_its_own_publication(self):
-        url = self.urls[0]
-        save_setup(self.store, self.link.id, calibration=self.corners)
-        headers = self.setup_headers()
-        check = url + '/calibration/backfill-limits'
-
-        def clear_limits(*args):
-            self.client.put(url + '/calibration', headers=headers, json=self.corners).raise_for_status()
-            raise ValueError('No outline')
-
-        with patch('src.web.services.media.read_frame', side_effect=clear_limits) as detect:
-            for _ in range(2):
-                skipped = self.client.post(check, headers=headers, json=self.corners).raise_for_status()
-                self.assertIsNone(skipped.json())
-                self.assertNotIn('X-RC-Setup', skipped.headers)
-        detect.assert_called_once()
-        self.assertTrue(self.client.get(url).json()['calibration']['limits_checked'])
-        save_setup(self.store, self.link.id, calibration=self.corners)
-        reopened = self.client.get(url)
-        self.assertNotEqual(reopened.headers['X-RC-Setup'], headers['X-RC-Setup'])
-        headers['X-RC-Setup'] = reopened.headers['X-RC-Setup']
-        with patch('src.web.services.media.read_frame', side_effect=ValueError):
-            saved = self.client.post(check, headers=headers, json=self.corners).raise_for_status()
-        self.assertTrue(saved.json()['limits_checked'])
-        self.assertNotEqual(saved.headers['X-RC-Setup'], headers['X-RC-Setup'])
-        self.assertEqual(saved.headers['X-RC-Setup'], self.client.get(url).headers['X-RC-Setup'])
 
     def test_late_projection_save_cannot_hide_a_new_finish(self):
         url = self.urls[0]
@@ -254,12 +227,6 @@ class RunSourceOwnershipTests(unittest.TestCase):
             saved = self.client.put(url, json=self.corners, headers=headers)
             self.assertEqual(saved.status_code, 200, saved.text)
             scan.assert_called_once()
-            scan.reset_mock()
-            headers['X-RC-Setup'] = saved.headers['X-RC-Setup']
-            checked = self.client.post(url + '/backfill-limits', json=saved.json(), headers=headers)
-            self.assertEqual(checked.status_code, 200, checked.text)
-            self.assertIsNone(checked.json())
-            scan.assert_called_once()
 
     def test_metadata_rechecks_the_run_after_reading_camera_info(self):
         def move_during_camera_read(path):
@@ -287,7 +254,6 @@ class RunSourceOwnershipTests(unittest.TestCase):
             ('DELETE', '/lens', None),
             ('PUT', '/timing', dict(finish=[[5, 5], [5, 20]])),
             ('PUT', '/calibration', calibration),
-            ('POST', '/calibration/backfill-limits', calibration),
             ('POST', '/track', track),
             ('POST', '/recover', {}),
         ]

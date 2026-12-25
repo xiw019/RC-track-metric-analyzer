@@ -292,9 +292,7 @@
    "width": 6.0,
    "height": 3.2,
    "reference": 0,
-   "use_grid": false,
    "drive_mask": null,
-   "limits_checked": true,
    "tile_points": null
   },
   "bird": {

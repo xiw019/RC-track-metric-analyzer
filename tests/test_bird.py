@@ -9,7 +9,7 @@ import numpy as np
 from fastapi import HTTPException
 
 from src.analysis.metrics import acceleration
-from src.core.bird import ProjectionInputs, TrackPlane, file_key
+from src.core.bird import TrackPlane, file_key
 from src.domain.activity import SourceLink
 from src.web.services.activity_catalogue import RunRecording
 from src.web.services.recording_store import ReportSource, Setup
@@ -74,7 +74,7 @@ class ProjectionCoverageTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 409)
 
     def test_finish_on_the_reference_frame_needs_no_extra_registration(self):
-        cal = self.cal.model_copy(update=dict(use_grid=False, finish_reference=2))
+        cal = self.cal.model_copy(update=dict(finish_reference=2))
         motion = self.align(cal)
         self.assertTrue(motion.fixed)
         key = projection_key(self.source, self.raw, Setup(calibration=cal))
@@ -126,19 +126,18 @@ class BirdTests(unittest.TestCase):
             writer.release()
             cal = Calibration(points=[[50,40],[250,40],[250,140],[50,140]],
                               width=2,height=1,finish=[[150,40],[150,140]])
-            grid = dict(pixels=cal.points, tiles=[[0,0],[4,0],[4,2],[0,2]], shape=[4,2],file=file_key(video))
             matrices = np.tile(np.eye(3),(15,1,1))
             matrices[:,0,2] = -np.arange(15)
             ok = np.ones(15,bool)
             ok[7] = False
             with patch('src.core.bird.align_frames', return_value=(matrices, ok)):
-                plane = TrackPlane(video,folder,cal,matrix_for(cal),inputs=ProjectionInputs(grid=grid))
+                plane = TrackPlane(video,folder,cal,matrix_for(cal))
             raw = dict(video=dict(fps=30),cars=[dict(id=8, samples=[
                 dict(x=150+i,y=90,observed=True,frame=i) for i in range(15)])])
             result = analyse(raw,cal,plane)
             plane.render(result, 'v')
             rows = result['cars'][0]['samples']
-            self.assertTrue(np.allclose(rows[10]['world'], [1,.5]))
+            self.assertTrue(np.allclose(np.subtract(rows[10]['world'], plane.corners[0]), [1,.5]))
             np.testing.assert_allclose(plane.reference_pixels([rows[10]['world']]), [[150,90]], atol=1e-5)
             self.assertIsNone(rows[7]['bev'])
             self.assertIsNone(rows[8]['speed'])
@@ -163,7 +162,7 @@ class BirdTests(unittest.TestCase):
             distorted = cv2.projectPoints(coords,np.zeros(3),np.zeros(3),K,D)[0][:,0]
             cal = Calibration(points=distorted[:4].tolist(),width=1,height=.8)
             with patch('src.core.bird.align_frames',return_value=(np.eye(3)[None],np.array([True]))):
-                plane = TrackPlane(video,folder,cal,matrix_for(cal),inputs=ProjectionInputs(lens))
+                plane = TrackPlane(video,folder,cal,matrix_for(cal),lens=lens)
             self.assertTrue(np.allclose(np.subtract(plane.world(distorted[4],0),plane.world(distorted[0],0)),
                                         [.7,.3],atol=1.e-4))
             world = [plane.world(point, 0) for point in distorted]

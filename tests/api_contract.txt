@@ -68,7 +68,6 @@ GET /api/videos/{video_id} header:X-RC-Run?:null|string header:X-RC-Session?:nul
 GET /api/videos/{video_id}/bird/{key}.jpg header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Source?:null|string path:key:string path:video_id:string
 PUT /api/videos/{video_id}/calibration header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string path:video_id:string query:auto_limits?:boolean body:application/json:Calibration
 POST /api/videos/{video_id}/calibration/auto header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Source?:null|string path:video_id:string query:dotted?:boolean|null query:reference?:integer
-POST /api/videos/{video_id}/calibration/backfill-limits header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string path:video_id:string body:application/json:Calibration
 POST /api/videos/{video_id}/calibration/detect header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Source?:null|string path:video_id:string body:application/json:Calibration
 PUT /api/videos/{video_id}/calibration/finish header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Setup?:null|string header:X-RC-Source?:null|string path:video_id:string body:application/json:OverheadLine
 POST /api/videos/{video_id}/calibration/inspect header:X-RC-Run?:null|string header:X-RC-Session?:null|string header:X-RC-Source?:null|string path:video_id:string body:application/json:Calibration
@@ -98,7 +97,7 @@ MODEL Assignment car:string learn?:boolean revision:integer undo?:boolean vehicl
 MODEL AssignmentBatch changes:Assignment[] new_name?:null|string version?:null|string
 MODEL Body_save_lens_api_videos__video_id__lens_post file:string
 MODEL Body_upload_api_videos_post file:string
-MODEL Calibration drive_mask?:DriveMask|null finish?:any[][] finish_reference?:integer height:number limits_checked?:boolean points:any[][] reference?:integer tile_points?:any[][]|null use_grid?:boolean width:number
+MODEL Calibration drive_mask?:DriveMask|null finish?:any[][] finish_reference?:integer height:number points:any[][] reference?:integer tile_points?:any[][]|null width:number
 MODEL Car bbox:any[] id:integer name:string
 MODEL CarName name:string
 MODEL DigitalTrack id:string layouts?:TrackLayout[] name:string

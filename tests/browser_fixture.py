@@ -59,7 +59,7 @@ def seed(root: Path):
 def save_oval(store, view, car, video):
     save_setup(store, view, calibration=dict(
         points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6,
-        height=3.2, finish=[[160, 10], [160, 60]], use_grid=False, limits_checked=True))
+        height=3.2, finish=[[160, 10], [160, 60]]))
     publish_tracks(store, view,
                    dict(video=dict(video, id=view), start_frame=0, end_frame=video['frames'] - 1, cars=[car]))
 

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { uncheckedRecording } from "./limits.browser.mjs";
 import { editorHeaders } from "./manualLimits.browser.mjs";
 
 const version = "x-rc-tracks";
@@ -32,37 +31,31 @@ async function rename(page, name) {
 
 export async function checkRefreshConflict(page, origin) {
   // Simulate replacement during measurement and just before the refresh request.
-  for (const status of [409, 200, "empty outline"]) {
-    const empty = status === "empty outline";
+  for (const status of [409, 200]) {
     await page.goto(origin);
-    await page.route("**/api/videos/*/editor", uncheckedRecording, { times: 1 });
-    await page.route("**/api/videos/*/calibration/backfill-limits", (route) =>
-      route.fulfill({
-        headers: { ...editorHeaders(route), ...(empty && { "x-rc-setup": "checked-empty" }) },
-        json: { ...route.request().postDataJSON(), limits_checked: true,
-          drive_mask: empty ? null : { outer: [[0, 0], [6, 0], [6, 3], [0, 3]], holes: [] } },
-      }), { times: 1 });
     const reads = [];
     const watch = (request) => {
       if (/\/api\/videos\/[^/]+\/(editor|results)$/.test(request.url())) reads.push(request.url().split("/").at(-1));
     };
     page.on("request", watch);
     await page.route("**/api/videos/*/results", async (route) => {
-      if (empty) {
-        // The simulated check completed with no mask. The real server has a different setup.
-        assert.equal(route.request().headers()["x-rc-setup"], "checked-empty");
-        return route.continue();
-      }
       if (status === 409) return route.fulfill({
         status, headers: { "X-RC-Conflict": "tracks" }, json: { detail: "Changed during measurement" },
       });
       const response = await route.fetch();
       await route.fulfill({ response, headers: { ...response.headers(), [version]: "replacement" } });
     }, { times: 1 });
+    const opened = page.waitForResponse("**/api/videos/*/editor");
     await page.locator(".actRun .actOpen").first().click();
+    const { video } = await (await opened).json();
+    await page.route("**/api/videos/*/calibration/finish", (route) =>
+      route.fulfill({ headers: editorHeaders(route), json: { ...video.calibration, finish: [] } }), { times: 1 });
+    await page.locator("[data-analysis-desk]").getByRole("button", { name: "Finish line", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Clear line", exact: true }).click();
+    await page.getByRole("button", { name: "Use automatic line", exact: true }).click();
     const alert = page.locator(".report-refresh");
-    const message = empty ? "Calibration changed. Reopen this Run before editing." : conflict;
-    await alert.getByText(message, { exact: true }).waitFor();
+    await alert.getByText(conflict, { exact: true }).waitFor();
     assert.equal(await button(alert, "Refresh report").count(), 0);
     await button(alert, "Back to runs").click();
     await page.locator(".actRun .actOpen").first().waitFor();

@@ -5,7 +5,7 @@ import type {
   BirdProjection,
   Video,
 } from "../types";
-import { requestConflict, withoutLimits, type EditorState, type SavedSetup } from "../library/recording";
+import { requestConflict, type EditorState, type SavedSetup } from "../library/recording";
 import { calibrationDraft } from "../library/drafts";
 import type { DriveMaskData } from "./maskGeometry";
 import type { useReportRefresh } from "./useReportRefresh";
@@ -13,8 +13,7 @@ import { floorLine } from "./finishLine";
 import { useTrackGrid } from "./useTrackGrid";
 import type { Mode } from "../flow/navigation";
 
-// A saved report already owns its projection. Otherwise wait for the first
-// outline check to finish, then render the setup that it actually published.
+// A saved report already owns its projection.
 export function useTrackPreview(
   { source, setup, result }: EditorState,
   invalidate: ReturnType<typeof useReportRefresh>["invalidate"],
@@ -99,14 +98,15 @@ export function useCalibration(
   async function saveLens(file: File | null, updating: () => void) {
     const body = new FormData();
     if (file) body.append("file", file);
-    const { data: lens, version } = await editor.saveSetup<Video["lens"]>(setup, "/lens",
+    const { data, version } = await editor.saveSetup<{ lens: Video["lens"]; calibration: Cal | null }>(setup, "/lens",
       file ? { method: "POST", body } : { method: "DELETE" },
     );
-    const current = withoutLimits(saved);
+    // The new floor projection has its own limits.
+    const current = data.calibration ?? saved;
     updating();
     await refreshReport({ data: current, version });
-    setLens(lens);
-    if (edits) setEdits(calibrationDraft(withoutLimits(edits), current));
+    setLens(data.lens);
+    if (edits) setEdits(calibrationDraft({ ...edits, drive_mask: current.drive_mask }, current));
     trackGrid.manual();
   }
 

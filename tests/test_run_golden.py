@@ -272,8 +272,7 @@ class DefaultLineTests(unittest.TestCase):
                       json=dict(name='Oval practice', date='2026-12-17', asset_id=asset)).json()
         run, link = session['runs'][0]['id'], session['runs'][0]['sources'][0]['id']
         store = RecordingStore(root)
-        plane = dict(points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6, height=3.2,
-                     use_grid=False, limits_checked=True)
+        plane = dict(points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6, height=3.2)
         save_setup(store, link, calibration=dict(plane, finish=[]))
         publish_tracks(store, link,
                        dict(video=dict(video, id=link), start_frame=0, end_frame=video['frames'] - 1, cars=[car]))

@@ -11,6 +11,7 @@ from ...core.lens_calibration import calibrate_video
 from ..camera import camera_info
 from ..preview import frames_match, make_preview, normalise_video, preview_ready
 from ..services import media
+from ..services.calibration_edits import with_limits
 from ..services.recording_store import VIDEO_EXTENSIONS, Recording, RecordingStore, TracksChanged
 from ..services.result_service import ResultService
 
@@ -64,7 +65,6 @@ def recording_info(store: RecordingStore, recording: Recording, headers):
         source_end=view.last,
         calibration=cal.model_dump() if cal else None,
         timing=setup.timing.model_dump() if setup.timing and not cal else None,
-        grid=None,
         lens=setup.lens,
         tracked=current.analysis is not None,
         camera=camera_info(path),
@@ -121,11 +121,12 @@ def register_recordings(app: FastAPI, store: RecordingStore, results: ResultServ
     def info(response: Response, recording=selected):
         return recording_info(store, recording, response.headers)
 
-    def without_limits(cal):
-        # A new lens changes the floor projection. Detect the limits again.
-        if cal and (cal.drive_mask or cal.limits_checked):
-            return cal.model_copy(update=dict(drive_mask=None, limits_checked=False))
-        return cal
+    def store_lens(recording, setup, lens, response):
+        # A new lens moves the floor projection, so its limits are found again.
+        cal = setup.calibration and with_limits(recording, setup.calibration, lens)
+        saved = results.save_setup(recording, setup.version, lens=lens, calibration=cal)
+        response.headers[SETUP_HEADER] = saved.version
+        return dict(lens=lens, calibration=cal)
 
     @app.post('/api/videos/{video_id}/lens')
     def save_lens(file: UploadFile, response: Response, recording=selected, version: str | None = setup_header):
@@ -142,10 +143,7 @@ def register_recordings(app: FastAPI, store: RecordingStore, results: ResultServ
                         raise HTTPException(413, 'The calibration video must be 512 MB or smaller.')
                     dst.write(chunk)
             lens = calibrate_video(temp, meta['width'], meta['height'])
-            saved = results.save_setup(recording, initial.version, lens=lens,
-                                       calibration=without_limits(initial.calibration))
-            response.headers[SETUP_HEADER] = saved.version
-            return lens
+            return store_lens(recording, initial, lens, response)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         except cv2.error as exc:
@@ -158,9 +156,7 @@ def register_recordings(app: FastAPI, store: RecordingStore, results: ResultServ
 
     @app.delete('/api/videos/{video_id}/lens')
     def clear_lens(response: Response, recording=selected, version: str | None = setup_header):
-        current = recording.verify_setup(version)
-        saved = results.save_setup(recording, version, lens=None, calibration=without_limits(current.calibration))
-        response.headers[SETUP_HEADER] = saved.version
+        return store_lens(recording, recording.verify_setup(version), None, response)
 
     @app.get('/api/videos/{video_id}/bird/{key}.jpg')
     def bird_image(key: str, recording=selected):

@@ -433,8 +433,6 @@ export const zh: Readonly<Record<string, string>> = {
   "Save grid": "保存网格",
   "Looks right, back to Run analysis": "确认并返回出车分析",
   "Looks right, choose cars": "确认并选车",
-  "Checking track limits. You can still select cars manually.": "正在检查赛道边界，仍可手动选车。",
-  "Save or reset your calibration to continue.": "请保存或重置标定草稿后继续。",
   "How much of the video": "视频分析区间",
   "First 30 s": "前 30 秒",
   "Move the playhead and use Set start (I) and Set end (O) to mark the range.":
@@ -455,7 +453,6 @@ export const zh: Readonly<Record<string, string>> = {
   Unsaved: "未保存",
   Saved: "已保存",
   "Set on overhead map": "在俯视图设置",
-  "Track grid ·": "赛道网格 ·",
   tiles: "块地垫",
   "Check the tile counts across and down before saving.":
     "保存前请检查横向和纵向的地垫数量。",
@@ -467,7 +464,6 @@ export const zh: Readonly<Record<string, string>> = {
   Rows: "行数",
   Width: "宽度",
   Height: "高度",
-  "Track ≈": "赛道约",
   Selection: "选择",
   "Add a scale for speed": "添加标尺以测量速度",
   "Complete the scale": "完成标尺",
@@ -813,8 +809,6 @@ export const zh: Readonly<Record<string, string>> = {
   "Mark both edges of one lane in the same frame, then save the finish line.":
     "在同一画面中标出车道两侧，再保存终点线。",
   "Finish marking": "继续标点",
-  "RCP Tile Detection is calibrating the floor. Wait for the map or the four corner prompts.":
-    "正在使用 RCP Tile Detection 校准地面，请等待赛道图或四角提示。",
   "Check one tile near the camera and another at the far end. If each fills one square, continue.":
     "检查近端和远端的地垫，如果每格对应一块地垫即可继续。",
   "Back to Run analysis": "返回出车分析",

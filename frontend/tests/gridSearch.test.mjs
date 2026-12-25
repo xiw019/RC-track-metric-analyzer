@@ -42,7 +42,6 @@ test("Saved scales, preset grids and manual work take priority on return", () =>
   const saved = { ...blank, points: corners };
   const examples = [
     [{ ...video, calibration: saved }, saved, true],
-    [{ ...video, grid: [9, 6] }, blank, true],
     [video, blank, false],
     [video, { ...blank, points: corners.slice(0, 1) }, true],
     [video, { ...blank, reference: 0 }, true],
@@ -63,7 +62,6 @@ test("Review uses the latest finish line and leaves manual points untouched", ()
   assert.deepEqual(gridProposal(draft, found), {
     ...draft,
     ...scale,
-    use_grid: false,
   });
   assert.deepEqual(draft, before);
 });

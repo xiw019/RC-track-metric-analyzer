@@ -11,12 +11,10 @@ test("Job controls wait together without confusing manual search with automatic 
   const options = { device: "auto", rf_detr: false, bidirectional: false, learn_appearance: true };
   const info = { rf_detr: true, cuda_available: false };
   const settings = { options, info, error: "" };
-  const state = (input, limits = "ready") => {
-    const { ready, canFind, canRecover } = analysisControls(input, limits);
+  const state = (input) => {
+    const { ready, canFind, canRecover } = analysisControls(input);
     return [ready, canFind, canRecover];
   };
-  for (const limits of ["draft", "checking"])
-    assert.deepEqual(state(settings, limits), [false, false, false]);
   assert.deepEqual(state({ ...settings, info: null }), [false, false, false]);
   assert.deepEqual(state(settings), [true, true, false]);
   assert.deepEqual(state({ ...settings, info: null, error: "Offline" }), [true, false, false]);

@@ -1,59 +1,6 @@
 import assert from "node:assert/strict";
 
-import { clearLimits } from "./limits.browser.mjs";
 import { editorHeaders } from "./manualLimits.browser.mjs";
-
-export async function checkReviewReadiness(page, origin) {
-  const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
-  const launches = [];
-  page.on("request", (request) => {
-    if (/\/(find|track|recover)$/.test(new URL(request.url()).pathname)) launches.push(request.url());
-  });
-  await page.route("**/api/videos/*/{editor,results}", async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    const opening = response.url().endsWith("/editor");
-    if (opening) clearLimits(json.video);
-    const result = opening ? json.result : json;
-    result.cars[0].samples.find((sample) => sample.frame === 20).observed = false;
-    await route.fulfill({ response, json });
-  });
-  for (const outcome of ["success", "failure"]) {
-    const pending = Promise.withResolvers();
-    await page.route("**/api/videos/*/calibration/backfill-limits", (route) => pending.resolve(route), { times: 1 });
-    await page.goto(origin);
-    await page.locator(".actRun .actOpen").first().click();
-    const report = page.locator("[data-analysis-desk]");
-    await button("Tracking", report).click();
-    await button("Next gap").click();
-    await page.getByText("Gap at F20", { exact: true }).waitFor();
-    const held = await pending.promise;
-    const status = page.getByText("Checking track limits. You can still select cars manually.", { exact: true });
-    await status.waitFor();
-    const retry = button("Track again"), gaps = button("Scan gaps");
-    assert.ok(await retry.isDisabled());
-    assert.ok(await gaps.isDisabled());
-    assert.ok(await button("Reselect car").isEnabled());
-    if (outcome === "success") {
-      const metadata = held.request().url().replace(/\/calibration\/backfill-limits$/, "");
-      const saved = await page.request.put(metadata + "/calibration", {
-        headers: editorHeaders(held), data: { ...held.request().postDataJSON(), limits_checked: true },
-      });
-      assert.ok(saved.ok());
-      const headers = { ...editorHeaders(held), "x-rc-setup": saved.headers()["x-rc-setup"] };
-      const reportRead = page.waitForResponse(metadata + "/results");
-      await held.fulfill({ headers, json: await saved.json() });
-      assert.ok((await reportRead).ok());
-    } else {
-      await held.fulfill({ status: 503, json: { detail: "Optional check failed" } });
-    }
-    await status.waitFor({ state: "hidden" });
-    assert.ok(await retry.isEnabled());
-    assert.ok(await gaps.isEnabled());
-    assert.deepEqual(launches, []);
-  }
-  console.log("Retry and recovery waited for limits while manual correction remained available.");
-}
 
 // Only the car being corrected can inherit the saved laps before F20.
 export async function checkCorrection(page, origin) {
