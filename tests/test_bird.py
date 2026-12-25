@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from src.analysis.metrics import acceleration
 from src.core.bird import ProjectionInputs, TrackPlane, file_key
 from src.domain.activity import SourceLink
-from src.web.services.activity_catalogue import RecordingView, RunRecording
+from src.web.services.activity_catalogue import RunRecording
 from src.web.services.recording_store import ReportSource, Setup
 from src.web.services.report_projection import load_projection, projection_key, save_projection
 from src.web.measurements import analyse, matrix_for
@@ -23,9 +23,8 @@ class ProjectionCoverageTests(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.video = root / 'oval.avi'
         self.video.touch()
-        view = RecordingView('link', 'asset', self.video.name, *file_key(self.video), 0, 11)
-        owner = RunRecording('session', 'run', SourceLink(view.id, view.asset_id), view)
-        self.source = ReportSource(root, view.id, owner)
+        link = SourceLink('link', 'asset', self.video.name, *file_key(self.video), 12)
+        self.source = ReportSource(root, link.id, RunRecording('session', 'run', link))
         self.source.folder.mkdir(parents=True)
         self.raw = dict(video=dict(frames=12), start_frame=4, end_frame=7)
         self.cal = Calibration(points=[[0, 0], [200, 0], [200, 100], [0, 100]], width=2, height=1,

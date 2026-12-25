@@ -59,7 +59,7 @@ class ArchiveTests(unittest.TestCase):
         saved = bindings()
         self.assertEqual(set(saved), {first, second})
         with self.catalogue.transaction(write=True) as db:
-            for table in ('runs', 'run_sources', 'recording_views'):
+            for table in ('runs', 'run_sources'):
                 for event in ('INSERT', 'UPDATE', 'DELETE'):
                     db.execute(f"""CREATE TRIGGER guard_{table}_{event} BEFORE {event} ON {table}
                         BEGIN SELECT RAISE(ABORT, 'Archive must keep rows intact'); END""")

@@ -341,7 +341,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
         with closing(sqlite3.connect(self.catalogue.path)) as db, db:
             db.execute('PRAGMA foreign_keys=OFF')
             db.execute('DELETE FROM runs WHERE id=?', (self.session.runs[0].id,))
-            self.assertIsNotNone(db.execute('SELECT 1 FROM recording_views WHERE id=?', (self.link.id,)).fetchone())
+            self.assertIsNotNone(db.execute('SELECT 1 FROM run_sources WHERE id=?', (self.link.id,)).fetchone())
         self.assert_unavailable()
         self.assert_report(1)
 
@@ -385,22 +385,20 @@ class RunSourceOwnershipTests(unittest.TestCase):
                     raw['cars'][0]['samples'] = [dict(frame=15)]
                     self.samples().write_text(json.dumps(raw))
 
-    def test_view_must_match_the_link_asset_and_inclusive_frame_bounds(self):
-        for change in [dict(asset_id='e' * 24), dict(start_frame=3), dict(end_frame=16)]:
-            with self.subTest(change=change):
-                altered = replace(self.link, **change)
+    def test_a_damaged_frame_range_makes_only_its_own_source_unavailable(self):
+        for start, end in ((16, 12), (-1, 12), (8, 10 ** 6)):
+            with self.subTest(start=start, end=end):
                 with self.catalogue.transaction(write=True) as db:
-                    db.execute('UPDATE run_sources SET asset_id=?, start_frame=?, end_frame=? WHERE id=?',
-                               (altered.asset_id, altered.start_frame, altered.end_frame, altered.id))
+                    db.execute('UPDATE run_sources SET start_frame=?, end_frame=? WHERE id=?',
+                               (start, end, self.link.id))
                 self.assert_unavailable()
                 self.assert_report(1)
 
     def test_two_runs_cannot_claim_the_same_recording_link(self):
         with self.catalogue.transaction(write=True) as db:
             with self.assertRaisesRegex(sqlite3.IntegrityError, r'UNIQUE constraint failed: run_sources\.id'):
-                db.execute("""INSERT INTO run_sources (id, run, position, asset_id, kind, start_frame, end_frame)
-                    VALUES (?, ?, 2, ?, 'video', 8, 12)""",
-                           (self.link.id, self.session.runs[1].id, self.link.asset_id))
+                db.execute("""INSERT INTO run_sources SELECT id, ?, 2, asset_id, name, size, modified, frames, 8, 12
+                    FROM run_sources WHERE id=?""", (self.session.runs[1].id, self.link.id))
         self.assert_report(0)
         self.assert_report(1)
 
@@ -411,12 +409,8 @@ class RunSourceOwnershipTests(unittest.TestCase):
                 db.execute("INSERT INTO runs (id, session, position, name, notes) VALUES (?, ?, 0, 'Run', '')",
                            ('d' * 24, missing))
             with self.assertRaisesRegex(sqlite3.IntegrityError, 'FOREIGN KEY'):
-                db.execute("""INSERT INTO run_sources (id, run, position, asset_id, kind)
-                    VALUES (?, ?, 0, ?, 'video')""", ('e' * 24, missing, self.link.asset_id))
-            with self.assertRaisesRegex(sqlite3.IntegrityError, 'FOREIGN KEY'):
-                db.execute("""INSERT INTO recording_views (id, asset_id, name, size, modified, first, last)
-                    SELECT ?, asset_id, name, size, modified, first, last FROM recording_views WHERE id=?""",
-                           (missing, self.link.id))
+                db.execute("""INSERT INTO run_sources SELECT ?, ?, 0, asset_id, name, size, modified, frames, NULL, NULL
+                    FROM run_sources WHERE id=?""", ('e' * 24, missing, self.link.id))
             self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
 
     def test_in_flight_read_rechecks_the_run_even_if_the_view_did_not_change(self):
@@ -510,7 +504,7 @@ class RunSourceOwnershipTests(unittest.TestCase):
 
     def test_renaming_a_session_does_not_rewrite_runs_links_or_stamps(self):
         with self.catalogue.transaction(write=True) as db:
-            for table in ('runs', 'run_sources', 'recording_views'):
+            for table in ('runs', 'run_sources'):
                 for op in ('INSERT', 'UPDATE', 'DELETE'):
                     db.execute(f"""CREATE TRIGGER guard_{table}_{op} BEFORE {op} ON {table}
                         BEGIN SELECT RAISE(ABORT, 'Unrelated write'); END""")

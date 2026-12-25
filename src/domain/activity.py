@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date
-from math import isfinite
+from pathlib import Path
 
 
 def _required(value: str, field: str) -> None:
@@ -35,31 +35,45 @@ class Event:
 
 @dataclass(frozen=True, slots=True)
 class SourceLink:
-    """Bounds include both endpoints in the original recording clock."""
+    """One recording as a Run uses it. Bounds include both endpoints in the original recording clock.
+
+    name, size, modified and frames describe the media file when it was linked.
+    A bound is None when the driver did not choose it.
+    """
 
     id: str
     asset_id: str
-    kind: str = "video"
+    name: str
+    size: int
+    modified: int
+    frames: int
     start_frame: int | None = None
     end_frame: int | None = None
-    offset_s: float | None = None
 
     def __post_init__(self) -> None:
         _required(self.id, "Source link ID")
         _required(self.asset_id, "Asset ID")
-        if self.kind not in ("video", "timing", "telemetry"):
-            raise ValueError("Unknown source kind.")
-        for frame in (self.start_frame, self.end_frame):
-            if frame is None:
-                continue
-            if self.kind != "video" or type(frame) is not int or frame < 0:
-                raise ValueError("Frame bounds require nonnegative video frame numbers.")
-        if self.start_frame is not None and self.end_frame is not None and self.start_frame > self.end_frame:
-            raise ValueError("The source interval ends before it starts.")
-        if self.offset_s is not None and (
-            type(self.offset_s) not in (float, int) or not isfinite(self.offset_s)
-        ):
-            raise ValueError("The clock offset must be finite.")
+        if any(frame is not None and type(frame) is not int for frame in (self.start_frame, self.end_frame)):
+            raise ValueError("Frame bounds require video frame numbers.")
+        if not 0 <= self.first < self.last < self.frames:
+            raise ValueError("Choose at least two frames inside this recording.")
+
+    @property
+    def first(self) -> int:
+        return self.start_frame or 0
+
+    @property
+    def last(self) -> int:
+        return self.frames - 1 if self.end_frame is None else self.end_frame
+
+    def available(self, path: Path | None) -> bool:
+        if path is None or path.name != self.name:
+            return False
+        try:
+            stat = path.stat()
+        except OSError:
+            return False
+        return (stat.st_size, stat.st_mtime_ns) == (self.size, self.modified)
 
 
 @dataclass(frozen=True, slots=True)

@@ -235,11 +235,11 @@ The domain already defines Sessions, Runs and links. The timing journal and the 
 | Visit | `activities` | Name, date, notes, optional Event and track revision |
 | Outing | `runs.session` | Name and display order without changing the Run ID |
 | Camera or clip | `run_sources.run` | Each link selects one asset and optional inclusive bounds. Several links can use the same file. |
-| Verified media | `recording_views.id` references one link | The file stamp and resolved range at attachment remain pinned. |
+| Verified media | `run_sources` | The file stamp and resolved range at attachment remain pinned. |
 | Live evidence | `practice_runs`, Stints and passages | A Run can have timing without any media. Trash hides its journal until restoration. |
 | Recorded report | `analysis` row and `studio/{link_id}/tracks-{analysis}.json` | Each link owns its setup row, its current analysis and that immutable samples file. A file name cannot identify an outing. |
 
-The [row writer](../src/web/services/activity_rows.py) preserves parent keys. The [catalogue](../src/web/services/activity_catalogue.py) reads a link, its pinned view and both parents in one indexed query. A rename does not rewrite its children. Live admission inserts a Run and its timing row in the same transaction. A timing page, identity lookup or lap replay checks that the Run still belongs to the Session that recorded it. Trash stores a marker against the original parent keys. The visible Session, Run and source views exclude those markers. Restoring a parent retains any earlier child markers.
+The [row writer](../src/web/services/activity_rows.py) preserves parent keys. The [catalogue](../src/web/services/activity_catalogue.py) reads a link and both parents in one indexed query. A rename does not rewrite its children. Live admission inserts a Run and its timing row in the same transaction. A timing page, identity lookup or lap replay checks that the Run still belongs to the Session that recorded it. Trash stores a marker against the original parent keys. The visible Session, Run and source views exclude those markers. Restoring a parent retains any earlier child markers.
 
 The [tracking queue](../src/web/services/tracking_jobs.py) retains the recording selected at validation. Admission, worker startup and publication check the original binding. A Session rename or reorder keeps the binding valid. Changing the owning Run or the selected interval invalidates it. `video_id` in the Studio API continues to mean the link ID. The `find` route defaults to the selected clip's first and last frames and rejects an explicit range outside them.
 
@@ -456,7 +456,7 @@ Event                   optional grouping for many visits
         └── Run         one outing, ordered within the visit
               └── SourceLink
                     ├── asset_id  → original recording
-                    └── id        → private RecordingView and output folder
+                    └── id        → private setup and output folder
 
 DigitalTrack            venue
   └── TrackLayout       course configuration
@@ -536,7 +536,7 @@ A restore consumes the entry once. Restoring a Session advances its version. Res
 
 ```text
 users/{owner}/
-    run-library-v7.sqlite3     events, activities, runs, run_sources, recording_views, setup, analysis, analysis_track, lap, activity_trash, tracks, layouts, revisions, registrations, timing and identities
+    run-library-v7.sqlite3     events, activities, runs, run_sources, setup, analysis, analysis_track, lap, activity_trash, tracks, layouts, revisions, registrations, timing and identities
     videos/                 original media
     studio/{link_id}/       tracks-{analysis}.json, report-motion.npz, alignment.npz, bird-*.jpg, preview.mp4
     sessions/{id}.zip       historical archives only

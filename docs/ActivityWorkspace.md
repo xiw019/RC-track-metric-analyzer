@@ -55,16 +55,15 @@ To roll back, restore needed entries first. Revert the interface commit `8d17a87
 Event (optional)
     ActivitySession       local date, kind, venue, optional TrackRevision
         Run               ordered outing
-            SourceLink    original asset, optional interval and clock offset
-                RecordingView    independent setup and derived files
+            SourceLink    original asset, file stamp, optional interval, own setup and derived files
 
 DigitalTrack
     TrackLayout
         TrackRevision     immutable metric outline and provenance
 ```
 
-* [Activity values](../src/domain/activity.py) contain no database, video or web dependencies. A participant owns its selected laps. Another camera alone contributes no laps. An unknown clock offset stays unknown. The domain can describe timing and telemetry inputs. The current editor accepts video.
-* [Activity routes](../src/web/routes/activities.py) expose Events and activities. Each edit includes the current version. A conflicting write returns HTTP 409. Reopen the record before editing again. [Catalogue transactions](../src/web/services/activity_catalogue.py) save the Session and a new recording binding together. Retrying the same link on the same unchanged recording and interval returns its existing view.
+* [Activity values](../src/domain/activity.py) contain no database, video or web dependencies. A participant owns its selected laps. Another camera alone contributes no laps. Two cameras are never assumed to share a clock.
+* [Activity routes](../src/web/routes/activities.py) expose Events and activities. Each edit includes the current version. A conflicting write returns HTTP 409. Reopen the record before editing again. [Catalogue transactions](../src/web/services/activity_catalogue.py) save the Session and a new recording link together. Retrying the same link on the same unchanged recording and interval returns its existing view.
 * [The workspace service](../src/web/services/activity_workspace.py) creates a clean working folder per link. A matching file name grants no calibration, timing line, projection or measurement. Confirm a camera registration or set up the view explicitly. [The recording store](../src/web/services/recording_store.py) resolves a view to the original media. Tracking uses source frame indices and writes to the view. Two links can share video bytes while retaining separate measurements.
 * Participant observations live in result files. The workspace uses `/api/activities` and `/api/events`. Old ZIP archives remain on disk outside the API.
 * [Track storage](../src/web/services/track_library.py) assigns successive revision numbers within each Layout. The [publication API](../src/web/routes/track_library.py) accepts a metric outline with optional holes and tile spacing or a calibrated recording with Track Limits. The latter records the calibration digest and source stamp. [The UI](../frontend/src/activity/TrackLibrary.tsx) publishes from a Run source and previews saved outlines. A Session pins one revision from its own library.

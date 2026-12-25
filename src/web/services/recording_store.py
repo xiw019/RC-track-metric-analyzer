@@ -17,7 +17,8 @@ from ..schemas import (
     TimingLine,
 )
 from . import media
-from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, RecordingView, RunRecording
+from ...domain.activity import SourceLink
+from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, RunRecording
 
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
 _VIDEO_ID = re.compile(r'[0-9a-f]{24}')
@@ -135,8 +136,8 @@ class ReportSource:
         return self.owner_root.name
 
     @property
-    def view(self) -> RecordingView:
-        return self.source.view
+    def link(self) -> SourceLink:
+        return self.source.link
 
     @property
     def folder(self) -> Path:
@@ -215,16 +216,16 @@ class ReportSource:
         return tracks
 
     def owns_tracks(self, tracks: dict) -> bool:
-        view = self.view
+        link = self.link
         try:
-            if tracks['video']['id'] != view.id:
+            if tracks['video']['id'] != link.id:
                 return False
             # Each saved observation must map to one unambiguous assignment and lap key.
             ids = [car['id'] for car in tracks['cars']]
             if len(set(ids)) != len(ids) or any(type(i) is not int or not 1 <= i < 2**63 for i in ids):
                 return False
             first, last = media.tracked_range(tracks)
-            return (type(first) is int and type(last) is int and view.first <= first <= last <= view.last
+            return (type(first) is int and type(last) is int and link.first <= first <= last <= link.last
                     and all(type(row['frame']) is int and first <= row['frame'] <= last
                             for car in tracks['cars'] for row in car['samples']))
         except (KeyError, IndexError, TypeError):
@@ -254,7 +255,7 @@ class Recording(ReportSource):
                 return False
         except (OSError, RuntimeError):
             return False
-        return self.view.available(self.path)
+        return self.link.available(self.path)
 
     def verify_current(self) -> None:
         """Recheck the binding after a slow operation without another directory scan."""
@@ -269,21 +270,21 @@ class Recording(ReportSource):
 
     def analysis_source(self, *, default_end=False):
         """Intersect a saved view with visible frames without changing the original link."""
-        path, view = self.path, self.view
+        path, link = self.path, self.link
         try:
             meta = media.video_metadata(path)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         self.verify_current()
-        if view.last >= meta['frames']:
+        if link.last >= meta['frames']:
             # A saved short result can still be reviewed. A new job must not silently
             # shorten an explicitly pinned end when the caller omits its own range.
-            if view.first >= meta['frames'] - 1:
+            if link.first >= meta['frames'] - 1:
                 raise HTTPException(422, 'Choose at least two frames inside this recording.')
-            if default_end and self.source.link.end_frame is not None:
+            if default_end and link.end_frame is not None:
                 raise HTTPException(422, 'Choose an end frame inside the recording.')
-            view = replace(view, last=meta['frames'] - 1)
-        return path, view, meta
+            link = replace(link, frames=meta['frames'], end_frame=None)
+        return path, link, meta
 
 
 def _discard_uncommitted(data_root: Path) -> None:
@@ -386,10 +387,9 @@ class RecordingStore:
         source = ActivityCatalogue(owner_root).recording(video_id)
         if source is None:
             return None
-        view = source.view
-        files = self.listing(username, names={view.name})
-        path = files.get(view.asset_id)
-        if path is None or not view.available(path):
+        link = source.link
+        path = self.listing(username, names={link.name}).get(link.asset_id)
+        if not link.available(path):
             return None
         return Recording(owner_root, video_id, source, path)
 

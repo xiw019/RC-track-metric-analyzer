@@ -1,10 +1,18 @@
 """Persist active Sessions, ordered Runs and source links in the caller's transaction."""
 
 from collections import defaultdict
+from dataclasses import astuple, fields
 from datetime import date
 from itertools import count
 
 from ...domain.activity import ActivitySession, Run, SourceLink
+
+
+_LINK = tuple(field.name for field in fields(SourceLink))
+
+
+def source_link(row):
+    return SourceLink(*(row[name] for name in _LINK))
 
 
 def summaries(db):
@@ -31,8 +39,7 @@ def sessions(db, key=None):
         links = db.execute('SELECT * FROM visible_sources WHERE session=? ORDER BY run, position', (key,))
     sources = defaultdict(list)
     for row in links:
-        sources[row['run']].append(SourceLink(row['id'], row['asset_id'], row['kind'],
-                                              row['start_frame'], row['end_frame'], row['offset_s']))
+        sources[row['run']].append(source_link(row))
     ordered = defaultdict(list)
     for row in runs:
         ordered[row['session']].append(Run(row['id'], row['name'], row['notes'], tuple(sources[row['id']])))
@@ -60,29 +67,19 @@ def update_session(db, session, version):
                       (*_metadata(session), version)).rowcount
 
 
-def _sync_links(db, run, previous):
-    old = {link.id: (i, link) for i, link in enumerate(previous)}
-    for position, link in enumerate(run.sources):
-        before = old.pop(link.id, None)
-        if before == (position, link):
-            continue
-        values = (position, link.asset_id, link.kind, link.start_frame, link.end_frame,
-                  link.offset_s, link.id, run.id)
-        if before is None:
-            db.execute('''INSERT INTO run_sources
-                (position,asset_id,kind,start_frame,end_frame,offset_s,id,run) VALUES (?,?,?,?,?,?,?,?)''', values)
-        else:
-            db.execute('''UPDATE run_sources SET position=?,asset_id=?,kind=?,start_frame=?,end_frame=?,
-                offset_s=? WHERE id=? AND run=?''', values)
-    if old:
+def _add_links(db, run, previous):
+    """Append new recordings. A saved link never changes, so its analysis stays valid."""
+    if run.sources[:len(previous)] != previous:
         raise ValueError('Saving a Run cannot detach its recordings.')
+    db.executemany(f"INSERT INTO run_sources ({','.join(_LINK)},run,position) VALUES ({','.join('?' * len(_LINK))},?,?)",
+                   [(*astuple(link), run.id, position)
+                    for position, link in enumerate(run.sources) if position >= len(previous)])
 
 
 def insert_run(db, session_id, position, run):
     db.execute('INSERT INTO runs (id,session,position,name,notes) VALUES (?,?,?,?,?)',
                (run.id, session_id, position, run.name, run.notes))
-    if run.sources:
-        _sync_links(db, run, ())
+    _add_links(db, run, ())
 
 
 def sync_runs(db, session, previous=()):
@@ -102,7 +99,6 @@ def sync_runs(db, session, previous=()):
         if (visible_index, run.name, run.notes) != (index, prior.name, prior.notes):
             db.execute('UPDATE runs SET position=?,name=?,notes=? WHERE id=? AND session=?',
                        (position, run.name, run.notes, run.id, session.id))
-        if run.sources != prior.sources:
-            _sync_links(db, run, prior.sources)
+        _add_links(db, run, prior.sources)
     if old:
         raise ValueError('Move Runs to Trash before removing them from a Session.')

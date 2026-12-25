@@ -49,8 +49,6 @@ class LiveReviewTests(VehicleLibraryCase):
         videos = self.workspace.home / 'videos'
         if videos.exists():
             videos.rmdir()
-        with self.catalogue.transaction(write=True) as db:
-            db.execute('DROP TABLE recording_views')
         session, = self.client.get('/api/activities').json()
         self.assertEqual(self.client.get('/api/activities/' + self.key).json(), session)
         timed, = session['runs']

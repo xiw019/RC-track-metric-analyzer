@@ -12,25 +12,22 @@ def install(db):
         id TEXT NOT NULL PRIMARY KEY, session TEXT NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
         position INTEGER NOT NULL, name TEXT NOT NULL, notes TEXT NOT NULL, UNIQUE(session, id))''')
     db.execute('CREATE INDEX session_runs ON runs(session, position)')
+    # name, size, modified and frames describe the media file when it was linked.
     db.execute('''CREATE TABLE run_sources (
         id TEXT NOT NULL PRIMARY KEY, run TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-        position INTEGER NOT NULL, asset_id TEXT NOT NULL, kind TEXT NOT NULL,
-        start_frame INTEGER, end_frame INTEGER, offset_s REAL)''')
+        position INTEGER NOT NULL, asset_id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL,
+        modified INTEGER NOT NULL, frames INTEGER NOT NULL, start_frame INTEGER, end_frame INTEGER)''')
     db.execute('CREATE INDEX ordered_sources ON run_sources(run, position)')
-    db.execute('''CREATE TABLE recording_views (
-        id TEXT NOT NULL PRIMARY KEY REFERENCES run_sources(id) ON DELETE CASCADE,
-        asset_id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL,
-        modified INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL)''')
     # Editable inputs of one source. Every write bumps revision in its own transaction.
     db.execute('''CREATE TABLE setup (
-        source TEXT NOT NULL PRIMARY KEY REFERENCES recording_views(id) ON DELETE CASCADE,
+        source TEXT NOT NULL PRIMARY KEY REFERENCES run_sources(id) ON DELETE CASCADE,
         revision INTEGER NOT NULL, calibration TEXT, timing TEXT, lens TEXT)''')
     # One row per tracking publication. Its samples live in the immutable file
     # studio/{source}/tracks-{id}.json. Inserting the row is the commit, and a
     # rerun replaces the row for its source in the same transaction.
     db.execute('''CREATE TABLE analysis (
         id TEXT NOT NULL PRIMARY KEY,
-        source TEXT NOT NULL UNIQUE REFERENCES recording_views(id) ON DELETE CASCADE,
+        source TEXT NOT NULL UNIQUE REFERENCES run_sources(id) ON DELETE CASCADE,
         fps REAL NOT NULL, laps_setup INTEGER, edits INTEGER NOT NULL DEFAULT 0,
         created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, length REAL, finish TEXT)''')
     # Rows keep the order of the samples file. first and last bound the observed

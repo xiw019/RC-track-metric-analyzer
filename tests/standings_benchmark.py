@@ -20,7 +20,7 @@ from src.web.services.run_results import standings
 
 def seed(workspace, count, published):
     asset = workspace.store.asset_id('shared.mp4')
-    runs = tuple(Run(str(i), f'Run {i}', sources=(SourceLink(f'{i:024x}', asset),))
+    runs = tuple(Run(str(i), f'Run {i}', sources=(SourceLink(f'{i:024x}', asset, 'shared.mp4', 999, 10, 9000),))
                  for i in range(1, count + 1))
     workspace.catalogue.save(ActivitySession('visit', 'Racing', date(2026, 1, 1), runs=runs))
     links = [run.sources[0].id for run in runs]
@@ -28,8 +28,6 @@ def seed(workspace, count, published):
     # the rows a tracking publication commits. Standings never open the samples file, so
     # none is written. Without a setup row the laps belong to setup revision 0.
     with workspace.catalogue.transaction(write=True) as db:
-        db.executemany("INSERT INTO recording_views VALUES (?,?,'shared.mp4',999,10,0,8999)",
-                       ((link, asset) for link in links))
         if published:
             db.executemany('INSERT INTO analysis(id, source, fps, laps_setup) VALUES(?,?,30,0)',
                            ((f'analysis-{link}', link) for link in links))

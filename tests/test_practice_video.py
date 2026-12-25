@@ -29,7 +29,7 @@ class PracticeVideoTests(VehicleLibraryCase):
         return next(r for r in session.runs if r.id == run).sources[-count:]
 
     def path(self, link):
-        return self.store.workspace.clip_path(self.catalogue.view(link.id).name)
+        return self.store.workspace.clip_path(link.name)
 
     def manifest(self):
         response = self.client.get(self.video)
@@ -158,18 +158,14 @@ class PracticeVideoTests(VehicleLibraryCase):
 
     def test_only_original_full_recording_links_are_eligible(self):
         link, = self.clips(10)
-        session, version = self.catalogue.get(self.store.session)
-        run, = session.runs
-        for change in (dict(start_frame=1), dict(end_frame=55), dict(offset_s=1), dict(kind='telemetry')):
-            with self.subTest(change=change):
-                changed = replace(run, sources=(replace(link, **change),))
-                version = self.catalogue.save(replace(session, runs=(changed,)), version)
+        for column, value in (('start_frame', 1), ('end_frame', 15), ('frames', 16)):
+            with self.subTest(column=column), self.catalogue.transaction(write=True) as db:
+                saved, = db.execute(f'SELECT {column} FROM run_sources WHERE id=?', (link.id,)).fetchone()
+                db.execute(f'UPDATE run_sources SET {column}=? WHERE id=?', (value, link.id))
+                db.commit()
                 self.assertEqual(self.manifest(), EMPTY)
                 self.assertEqual(self.client.get(self.video + '/' + link.id).status_code, 404)
-        self.catalogue.save(session, version)
-        with self.catalogue.transaction(write=True) as db:
-            db.execute('UPDATE recording_views SET last=15 WHERE id=?', (link.id,))
-        self.assertEqual(self.manifest(), EMPTY)
+                db.execute(f'UPDATE run_sources SET {column}=? WHERE id=?', (saved, link.id))
         self.assertEqual(self.client.get(self.video + '/' + link.asset_id).status_code, 404)
 
     def test_reassignment_changes_the_car_but_preserves_the_lap_and_journal(self):

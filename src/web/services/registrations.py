@@ -31,8 +31,6 @@ class RegistrationService:
         if not any(link.id == self.video for run in session.runs for link in run.sources):
             raise HTTPException(404, 'Recording not found.')
         source = self.library.snapshot(self.owner, self.video)
-        if source.interval is None:
-            raise HTTPException(404, 'Recording not found.')
         if expected and source.source_key != expected:
             raise HTTPException(409, 'The recording changed. Open the view again.')
         return source

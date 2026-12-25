@@ -30,7 +30,7 @@ class MapSource:
     stamp: tuple[int, int]
     mask: DriveMask | None
     asset_id: str
-    interval: tuple[int, int] | None
+    interval: tuple[int, int]
 
 
 def check_islands(mask: DriveMask):
@@ -151,7 +151,7 @@ class TrackLibrary:
         """Read one setup revision. Keep nanosecond timestamps out of JS comparisons."""
         try:
             recording = self.store.recording(owner, video_id)
-            view = recording.view
+            link = recording.link
             try:
                 setup = recording.setup()
             except HTTPException as exc:
@@ -162,8 +162,7 @@ class TrackLibrary:
             stat = recording.path.stat()
             stamp = (stat.st_size, stat.st_mtime_ns)
             digest = hashlib.sha256(cal.model_dump_json().encode()).hexdigest()
-            interval = (view.first, view.last) if view else None
-            asset = view.asset_id if view else video_id
+            interval, asset = (link.first, link.last), link.asset_id
             key = hashlib.sha256(repr((video_id, asset, interval, stamp, digest)).encode())
             if setup.lens is not None:
                 key.update(b'lens' + json.dumps(setup.lens, sort_keys=True).encode())

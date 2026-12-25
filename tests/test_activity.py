@@ -7,6 +7,10 @@ import unittest
 from src.domain.activity import ActivitySession, Event, Run, SourceLink
 
 
+def source(key, asset, **bounds):
+    return SourceLink(key, asset, asset + ".mp4", 1, 1, 900, **bounds)
+
+
 class ActivityTests(unittest.TestCase):
     def setUp(self):
         self.session = ActivitySession("visit", "Thursday Practice", date(2026, 12, 17))
@@ -26,7 +30,7 @@ class ActivityTests(unittest.TestCase):
     def test_three_outings_keep_identity_on_rename_and_reorder(self):
         session = replace(self.session, track_name="A Track", track_revision_id="map1")
         for run_id, asset in (("one", "a"), ("two", "b"), ("three", "c")):
-            session = session.add_run(Run(run_id, "Practice")).link_source(run_id, SourceLink(run_id, asset))
+            session = session.add_run(Run(run_id, "Practice")).link_source(run_id, source(run_id, asset))
         renamed = replace(session, name="Thursday at A Track")
         ordered = renamed.reorder_runs(("three", "one", "two"))
         self.assertEqual(ordered.id, session.id)
@@ -40,60 +44,43 @@ class ActivityTests(unittest.TestCase):
                 session.reorder_runs(ids)
 
     def test_split_recording_uses_inclusive_source_bounds(self):
-        first = SourceLink("first", "A", start_frame=100, end_frame=399)
-        second = SourceLink("second", "A", start_frame=400, end_frame=899)
+        first = source("first", "A", start_frame=100, end_frame=399)
+        second = source("second", "A", start_frame=400, end_frame=899)
         session = self.session.add_run(Run("1", "First", sources=(first,)))
         session = session.add_run(Run("2", "Second", sources=(second,)))
         self.assertEqual([(link.start_frame, link.end_frame) for run in session.runs for link in run.sources],
                          [(100, 399), (400, 899)])
 
-    def test_two_clips_for_one_outing_preserve_unknown_sync(self):
-        a = SourceLink("a", "first", offset_s=0)
-        b = SourceLink("b", "second")
-        run = Run("run", "Practice").link_source(a).link_source(b)
-        self.assertEqual(run.sources, (a, b))
-        self.assertEqual(a.offset_s, 0)
-        for offset in (40, -3):
-            self.assertEqual(replace(b, offset_s=offset).offset_s, offset)
-        self.assertIsNone(b.offset_s)
-
     def test_second_camera_adds_no_runs_or_laps(self):
-        run = Run("one", "Practice").link_source(SourceLink("front", "A"))
+        run = Run("one", "Practice").link_source(source("front", "A"))
         session = self.session.add_run(run)
-        linked = session.link_source("one", SourceLink("side", "B"))
+        linked = session.link_source("one", source("side", "B"))
         self.assertEqual(len(linked.runs), 1)
         self.assertEqual(len(linked.runs[0].sources), 2)
         self.assertEqual(len(session.runs[0].sources), 1)
         self.assertFalse(hasattr(linked.runs[0], "participants"))
 
-    def test_timing_without_video(self):
-        timing = SourceLink("clock", "log", kind="timing")
-        run = Run("run", "Heat", sources=(timing,))
-        self.assertEqual(run.sources, (timing,))
-        with self.assertRaises(ValueError):
-            replace(timing, start_frame=0)
-
-    def test_invalid_intervals_and_clocks(self):
+    def test_bounds_select_at_least_two_frames_of_the_recording(self):
         for options in (
             dict(start_frame=2, end_frame=1), dict(start_frame=-1), dict(end_frame=1.2),
-            dict(start_frame=True), dict(kind="telemetry", start_frame=0),
-            dict(offset_s=float("nan")), dict(offset_s=float("inf")),
+            dict(start_frame=True), dict(start_frame=0, end_frame=0), dict(start_frame=899), dict(end_frame=900),
         ):
             with self.subTest(options=options), self.assertRaises(ValueError):
-                SourceLink("view", "A", **options)
-        single = SourceLink("view", "A", start_frame=0, end_frame=0)
-        self.assertEqual((single.start_frame, single.end_frame), (0, 0))
+                source("view", "A", **options)
+        whole, part = source("view", "A"), source("view", "A", start_frame=0, end_frame=1)
+        self.assertEqual((whole.first, whole.last), (0, 899))
+        self.assertEqual((part.first, part.last), (0, 1))
 
     def test_reject_missing_or_duplicate_identity(self):
-        source = SourceLink("view", "A")
-        run = Run("one", "Practice", sources=(source,))
+        link = source("view", "A")
+        run = Run("one", "Practice", sources=(link,))
         with self.assertRaises(ValueError):
             replace(self.session, event_id=" ")
         with self.assertRaises(ValueError):
-            self.session.link_source("absent", source)
+            self.session.link_source("absent", link)
         with self.assertRaises(ValueError):
             self.session.add_run(run).add_run(run)
         with self.assertRaises(ValueError):
-            run.link_source(source)
+            run.link_source(link)
         with self.assertRaises(ValueError):
             self.session.add_run(run).add_run(replace(run, id="another"))

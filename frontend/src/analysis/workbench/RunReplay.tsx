@@ -8,12 +8,10 @@ import "./runReplay.css";
 
 type Props = { owner: ReportOwner; lap: Lap; sources: ReplaySource[] };
 
-// A source offset converts its media time to Run time. Never assume that
-// independently imported cameras started together.
+// Never assume that independently imported cameras started together.
 function shift({ linkId }: ReportOwner, origin: ReplaySource | undefined, camera: ReplaySource) {
   if (linkId === "live") return;
   if (linkId === camera.id || origin?.asset_id === camera.asset_id) return 0;
-  if (origin?.offset_s != null && camera.offset_s != null) return origin.offset_s - camera.offset_s;
 }
 
 function Camera({ owner, camera, lap, delta, position }: {

@@ -255,7 +255,7 @@ class ResultService:
             # Pending laps or missing saved geometry. Measure the whole report as the editor does.
             return self._report_lap(source, track, number, versions)
         try:
-            video = _report_video(raw, source.view)
+            video = _report_video(raw, source.link)
             fps = video['fps']
             first, last = math.ceil(lap['started'] * fps), math.floor(lap['at'] * fps)
             # A speed looks back at most four frames. Measure only the lap and that lead-in.
@@ -301,7 +301,7 @@ class ResultService:
     def saved_report(self, source: ReportSource, setup: Setup, raw: dict, *, prepare: bool = False):
         cal = setup.calibration
         try:
-            video = _report_video(raw, source.view)
+            video = _report_video(raw, source.link)
             if cal:
                 try:
                     projection = load_projection(source, raw, setup)
@@ -373,15 +373,15 @@ def _plane(recording, raw, setup):
                       frame_range=media.tracked_range(raw), inputs=ProjectionInputs(setup.lens))
 
 
-def _report_video(raw, view):
+def _report_video(raw, link):
     meta = raw['video']
     fps = meta['fps']
     if (type(fps) not in (int, float) or not math.isfinite(fps) or fps <= 0
             or any(type(meta[k]) is not int or meta[k] <= 0 for k in ('width', 'height', 'frames'))
             or raw['end_frame'] >= meta['frames'] or meta['frames'] > 2**32 - 1):
         raise ValueError('Invalid video metadata')
-    return dict(meta, name=view.name, duration=meta['frames'] / fps, tracked=True,
-                source_start=view.first, source_end=view.last)
+    return dict(meta, name=link.name, duration=meta['frames'] / fps, tracked=True,
+                source_start=link.first, source_end=link.last)
 
 
 def _preview_error(exc):

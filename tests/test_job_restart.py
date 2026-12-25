@@ -141,7 +141,7 @@ class JobRestartTests(unittest.TestCase):
         self.catalogue.restore(entry)
         self.assertEqual(self.reopened(job['id']), job)
         with self.catalogue.transaction(write=True) as db:
-            db.execute('UPDATE recording_views SET modified=modified+1 WHERE id=?', (self.link,))
+            db.execute('UPDATE run_sources SET modified=modified+1 WHERE id=?', (self.link,))
         with self.client() as client:
             self.assertEqual(client.get('/api/jobs/' + job['id']).status_code, 404)
 

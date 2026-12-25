@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ...domain.activity import ActivitySession, Run, SourceLink
 from . import media
-from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, Conflict, NotFound, RecordingView, RunRecording
+from .activity_catalogue import ActivityCatalogue, CatalogueUnavailable, Conflict, NotFound, RunRecording
 from .recording_store import RecordingStore
 
 
@@ -39,7 +39,7 @@ class ActivityWorkspace:
         return self._present(records, *details)
 
     def _present(self, records, timing, sources, tracked):
-        names = {source.view.name for source in sources.values()}
+        names = {source.link.name for source in sources.values()}
         files = self.store.listing(self.owner, names=names) if names else {}
 
         def present_run(session_id: str, run: Run) -> dict:
@@ -57,9 +57,8 @@ class ActivityWorkspace:
                       source: RunRecording | None, files: dict[str, Path], tracked: set[str]) -> dict:
         if not source or (source.session_id, source.run_id, source.link) != (session_id, run_id, link):
             raise CatalogueUnavailable('Missing recording view. Check the activity library.')
-        view = source.view
-        return dict(source.camera(), available=view.available(files.get(view.asset_id)),
-                    tracked=view.id in tracked)
+        return dict(source.camera(), available=link.available(files.get(link.asset_id)),
+                    tracked=link.id in tracked)
 
     def import_session(self, name: str, day: date, asset_id: str) -> tuple[ActivitySession, int]:
         session = ActivitySession(secrets.token_hex(12), name, day)
@@ -87,31 +86,22 @@ class ActivityWorkspace:
             raise NotFound('Recording not found.')
         stat = path.stat()
         frames = media.video_metadata(path)['frames']
-        first, last = start or 0, frames - 1 if end is None else end
-        if not 0 <= first < last < frames:
-            raise ValueError('Choose at least two frames inside this recording.')
+        link = SourceLink(secrets.token_hex(12), asset_id, path.name, stat.st_size, stat.st_mtime_ns, frames, start, end)
         # Retries after a lost response must return the same view, including its work.
         for existing in run.sources:
-            if existing.asset_id == asset_id:
-                bound = self.catalogue.view(existing.id)
-                if bound is None:
-                    raise CatalogueUnavailable('Missing recording view. Check the activity library.')
-                bound_last = bound.last if existing.end_frame is not None else min(bound.last, frames - 1)
-                if current is not None and (bound.first, bound_last) == (first, last) and bound.available(path):
-                    return session, current
+            if (current is not None and existing.asset_id == asset_id and existing.available(path)
+                    and (existing.first, min(existing.last, frames - 1)) == (link.first, link.last)):
+                return session, current
         if current != version:
             raise Conflict('This session changed. Reopen it before attaching a recording.')
-        link_id = secrets.token_hex(12)
-        link = SourceLink(link_id, asset_id, start_frame=start, end_frame=end)
         updated = session.link_source(run.id, link)
-        view = RecordingView(link_id, asset_id, path.name, stat.st_size, stat.st_mtime_ns, first, last)
         # Asset IDs identify filenames. Only a SourceLink owns setup and derived files.
-        folder = self.home / 'studio' / link_id
+        folder = self.home / 'studio' / link.id
         folder.mkdir(parents=True)
         try:
-            if not view.available(path):
+            if not link.available(path):
                 raise Conflict('The recording changed. Reopen it before attaching.')
-            return updated, self.catalogue.save(updated, version, view)
+            return updated, self.catalogue.save(updated, version)
         except Exception:
             # This fresh directory has never been exposed by a committed link.
             folder.rmdir()
