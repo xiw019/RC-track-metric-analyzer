@@ -96,7 +96,6 @@ export default function Workspace({
   setReport,
   guide,
   settings,
-  onLock,
   external,
   settingsOpen,
 }: {
@@ -105,7 +104,6 @@ export default function Workspace({
   leave: (draft: Draft | undefined, nextId?: string) => void;
   guide: ReturnType<typeof useGuide>;
   settings: StudioSettings;
-  onLock: (busy: boolean) => void;
   external: boolean;
   settingsOpen: boolean;
 }) {
@@ -219,7 +217,7 @@ export default function Workspace({
     mode, blocked, editing: editing && !reportStale,
   });
   const { picker, locked, cancelScan, clearScan } = detection;
-  const { finding, pending: selecting } = picker;
+  const { finding } = picker;
   function cancelDrawing() {
     cancelBox();
     feedback.clearError();
@@ -239,8 +237,6 @@ export default function Workspace({
   useEffect(() => {
     if (external || guide.open) setPlaying(false);
   }, [external, guide.open]);
-  const editorBusy = !!job || busy || selecting;
-  useEffect(() => onLock(editorBusy), [editorBusy, onLock]);
   async function showCompleted(receipt: Job, signal?: AbortSignal) {
     const res = await refreshReport(setup, signal, receipt);
     if (!res) return;

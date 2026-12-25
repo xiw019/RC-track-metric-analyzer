@@ -44,18 +44,10 @@ export function useSessionNavigation() {
       "linkId" in view ? view.linkId : undefined);
   }
 
-  function reset() {
-    search.set("");
-    returnTo.current = null;
-    changeTab("sessions");
-    select(undefined);
-    setView(undefined);
-  }
-
   return {
     tab: view ? "sessions" as const : tab,
     changeTab, selected, select, search, returnTo,
-    view, review, showLive, returnToRun, backToRuns, reset,
+    view, review, showLive, returnToRun, backToRuns,
   };
 }
 

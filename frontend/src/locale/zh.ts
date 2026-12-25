@@ -322,10 +322,6 @@ export const zh: Readonly<Record<string, string>> = {
   "Could not connect. Check that RC Track Studio is running.":
     "无法连接，请检查程序是否正在运行。",
   Reconnect: "重新连接",
-  "Sign in to your workspace": "登录工作区",
-  Username: "用户名",
-  Password: "密码",
-  "Sign in": "登录",
   "Import one video at a time.": "每次请导入一个视频。",
   Sessions: "场次",
   "Checking GPU support…": "检查 GPU 支持…",
@@ -333,7 +329,6 @@ export const zh: Readonly<Record<string, string>> = {
   "Checking GPU…": "正在检查 GPU…",
   "On device": "本机",
   "Quick guide": "快速指南",
-  "Sign out": "退出登录",
   "The saved setup or tracks changed. Your draft could not be restored.": "赛道设置或车辆轨迹已更改，无法恢复之前的草稿。",
   "Restored your setup from this session.": "已恢复本次的设置。",
   "Tracking complete.": "追踪完成。",

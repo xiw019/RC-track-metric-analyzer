@@ -147,17 +147,7 @@ try {
     if (unavailable) await failProbe(route);
     else await route.continue();
   });
-  await page.route("**/api/me", (route) =>
-    route.fulfill({
-      json: { username: "local", desktop: false, rf_detr: false },
-    }),
-  );
   await page.goto(origin);
-  await expectHome();
-  assert.equal(await button("Live camera").count(), 0);
-  assert.equal(probes, 0);
-  await page.unroute("**/api/me");
-  await page.reload();
   await expectHome();
   const retrying = home.getByText("Camera service unavailable. Retrying…", {
     exact: true,

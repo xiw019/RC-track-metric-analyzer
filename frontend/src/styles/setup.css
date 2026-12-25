@@ -35,16 +35,6 @@
   gap: 16px;
   min-height: 90vh;
 }
-.lobby .pane {
-  width: min(380px, 92vw);
-  gap: 16px;
-}
-.lobby input {
-  background: var(--bg);
-  padding: 12px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-}
 .drop-screen {
   position: fixed;
   inset: 0;
