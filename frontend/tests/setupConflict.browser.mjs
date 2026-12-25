@@ -60,7 +60,7 @@ export async function checkSetupConflict(page, origin) {
     assert.equal(other.url(), loaded.url());
     assert.equal(other.headers()[version], loaded.headers()[version]);
     // Change only the line, keeping the same overhead projection in both windows.
-    const plane = peer.locator(".of-plane");
+    const plane = peer.locator(".of-modal .cal-plane");
     await plane.locator("img").evaluate((img) => img.decode());
     const { width, height } = await plane.boundingBox();
     for (const y of [0.15, 0.4])

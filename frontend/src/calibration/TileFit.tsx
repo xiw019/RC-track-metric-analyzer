@@ -1,4 +1,4 @@
-import { ReferenceFrame, useReferenceFrame } from "./ReferenceFrame";
+import { ReferenceFrame, useReferenceFrame, videoFrame } from "./ReferenceFrame";
 import ZoomControls from "./ZoomControls";
 import {type Tie,type Entry,checkRows,seedFromGrid,tileMap} from "./tileGeometry";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
@@ -20,7 +20,7 @@ import type { Cal, Video, GridInspection } from "../types";
 import type { EditorSource } from "../library/recording";
 import { inspectGrid } from "./useGridEdits";
 import GridInspector from "./GridInspector";
-import { cornersOf, dragPosition, moveIssue, withMarks } from "./pointEdits";
+import { cornersOf, moveIssue, withMarks } from "./pointEdits";
 import { usePointDrag } from "./usePointDrag";
 import "./tile-fit.css";
 
@@ -150,7 +150,7 @@ export function TileEditor({
     [guide, showGuide] = useState(true),
     [moving, move] = useState(false);
   const [u, v, x, y] = rows[active];
-  const frame = useReferenceFrame(video, cal.reference ?? 0, rows[active]);
+  const frame = useReferenceFrame(videoFrame(video, cal.reference ?? 0), rows[active]);
   const { ready, zoom, setZoom } = frame;
   const frozen = locked || saving || !!pending;
   const { drag, bind } = usePointDrag(
@@ -197,8 +197,7 @@ export function TileEditor({
   }
   function mark(e: MouseEvent<HTMLDivElement>) {
     if (!ready || frozen) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const [px, py] = dragPosition([0, 0], e.clientX - r.left, e.clientY - r.top, r, video);
+    const [px, py] = frame.locate(e);
     if (moving) {
       replace([px, py, x, y]);
       return;
@@ -381,8 +380,7 @@ export function TileEditor({
                   {...bind(i, px, py)}
                   style={{
                     pointerEvents: moving ? "none" : "auto",
-                    left: (100 * a) / video.width + "%",
-                    top: (100 * b) / video.height + "%",
+                    ...frame.at([a, b]),
                   }}
                   onClick={(e) => {
                     e.stopPropagation();

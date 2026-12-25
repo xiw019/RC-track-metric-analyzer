@@ -129,7 +129,7 @@ export async function checkSetupRead(page, origin) {
 
     // The driver has no line to clear in the freshly opened editor.
     await place.click();
-    const plane = page.locator('.of-plane[data-draw="true"]');
+    const plane = page.locator('.of-modal .cal-plane[data-draw="true"]');
     await plane.locator("img").evaluate((img) => img.decode());
     assert.ok(await button(page.getByRole("dialog"), "Clear line").isDisabled());
 

@@ -1,4 +1,4 @@
-import { ReferenceFrame, useReferenceFrame } from "./ReferenceFrame";
+import { ReferenceFrame, useReferenceFrame, videoFrame } from "./ReferenceFrame";
 import ZoomControls from "./ZoomControls";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -62,7 +62,7 @@ export default function GridInspector({
       worst = i;
   });
   const [selected, select] = useState(Math.max(worst, 0));
-  const frame = useReferenceFrame(video, data.reference, points[selected]);
+  const frame = useReferenceFrame(videoFrame(video, data.reference), points[selected]);
   const { zoom, setZoom } = frame;
   const [grid, setGrid] = useState(true);
   const [marks, setMarks] = useState(true);
@@ -192,10 +192,7 @@ export default function GridInspector({
                     <span
                       key={i}
                       className="gi-fitted"
-                      style={{
-                        left: (100 * p[0]) / video.width + "%",
-                        top: (100 * p[1]) / video.height + "%",
-                      }}
+                      style={frame.at(p)}
                     />
                   ),
               )}
@@ -226,10 +223,7 @@ export default function GridInspector({
                     className={
                       "gi-mark" + (excluded.has(i) ? " gi-excluded" : "")
                     }
-                    style={{
-                      left: (100 * x) / video.width + "%",
-                      top: (100 * y) / video.height + "%",
-                    }}
+                    style={frame.at([x, y])}
                     onClick={() => select(i)}
                   >
                     {selected === i && (
