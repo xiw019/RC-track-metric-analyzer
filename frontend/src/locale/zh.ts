@@ -129,6 +129,9 @@ export const zh: Readonly<Record<string, string>> = {
   "Lap times and lap counts still work. The overhead map, speed, distance, acceleration and G-force need a track.":
     "圈速和圈数仍可正常使用。俯视赛道图、速度、距离、加速度和 G 值需要先设置赛道。",
   "Set up track manually": "手动设置赛道",
+  "These results use the previous track limits": "这些结果仍基于之前的赛道边界",
+  "The track limits changed after this tracking. Track again to measure positions and laps inside the new limits.":
+    "本次追踪之后修改过赛道边界。请重新追踪，按新边界测量位置和圈速。",
   "Part of the track is not covered": "赛道边界未覆盖全部赛道",
   "Cars were lost where they crossed the track limits. Position, speed and distance are missing there, and laps can be missed. Drag the outline over the missing lanes, save it, then choose Track again.":
     "车辆在越过赛道边界处丢失。该区域缺少位置、速度和距离数据，也可能漏计圈数。请拖动轮廓覆盖缺少的车道并保存，然后点击「重新追踪」。",
@@ -384,6 +387,7 @@ export const zh: Readonly<Record<string, string>> = {
   "Not set yet": "尚未设置",
   "On. Anything off the track is ignored": "已开启，忽略赛道外的目标",
   "Correction is on": "校正已开启",
+  "Track limits saved. Track again to use them.": "边界已保存，重新追踪后生效。",
   "Track limits saved. Start tracking to use them.":
     "边界已保存，下次追踪时生效。",
   "Track limits cleared.": "已清除边界。",

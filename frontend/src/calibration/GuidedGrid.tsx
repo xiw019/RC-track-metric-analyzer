@@ -22,6 +22,8 @@ type Props = {
   adjustGrid: () => void;
   saveGrid: (cal: Cal) => void;
   returnToReport: boolean;
+  /** The results predate the track limits. */
+  outdated: boolean;
   proceed: () => void;
 };
 
@@ -39,6 +41,7 @@ export default function GuidedGrid({
   adjustGrid,
   saveGrid,
   returnToReport,
+  outdated,
   proceed,
 }: Props) {
   const { saved, calibrated, trackGrid } = calibration;
@@ -51,6 +54,7 @@ export default function GuidedGrid({
   function actionLabel() {
     if (verified?.pending) return "Checking grid…";
     if (verified?.changed) return "Save grid";
+    if (outdated) return "Track again";
     return returnToReport
       ? "Looks right, back to Run analysis"
       : "Looks right, choose cars";

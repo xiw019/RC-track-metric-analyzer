@@ -109,5 +109,32 @@ export async function checkPartialTrack(page, origin) {
   await button("English").click();
   await button("Dismiss", notice).click();
   await notice.waitFor({ state: "hidden" });
+
+  // The saved outline changed after this tracking. The page must offer tracking, not only the old report.
+  await page.unroute("**/api/videos/*/editor");
+  await page.route("**/api/videos/*/editor", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.result.limits = null;
+    json.result.calibration.drive_mask = json.video.calibration.drive_mask =
+      { outer: [[-1, -1], [9, -1], [9, 5], [-1, 5]], holes: [] };
+    await route.fulfill({ response, json });
+  });
+  await page.goto(origin);
+  await page.locator(".actRun .actOpen").first().click();
+  const old = page.getByRole("alert").filter({ hasText: "These results use the previous track limits" });
+  await old.waitFor();
+  assert.equal(await button("Dismiss", old).count(), 0);
+  await button("Track setup", page.locator("[data-analysis-desk]")).click();
+  await old.waitFor();
+  const questions = [];
+  page.on("dialog", (dialog) => {
+    questions.push(dialog.message());
+    void dialog.dismiss();
+  });
+  await button("Track again", page.locator(".flow-actions")).click();
+  await page.locator("nav.stepper [aria-current]").filter({ hasText: "Cars" }).waitFor();
+  assert.match(questions[0], /using the saved boxes/);
+  await old.waitFor();
   console.log("An outline that cuts through the track is explained and leads to the limits editor.");
 }

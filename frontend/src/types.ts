@@ -152,6 +152,8 @@ export type Result = {
   };
   bidirectional?: { accepted: number; attempted: number };
   limits_applied?: boolean;
+  /** The track limits during tracking. Reports of older versions do not have them. */
+  limits?: Cal["drive_mask"];
   association?: {
     high: number;
     low: number;

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, Check, LoaderCircle, X } from "lucide-react";
 
 /** Whether Studio has a measured track for one recording or one Live view. */
-export type TrackState = "recognizing" | "recognized" | "missing" | "partial";
+export type TrackState = "recognizing" | "recognized" | "missing" | "partial" | "outdated";
 
 type Props = {
   state: TrackState;
@@ -16,12 +16,14 @@ type Props = {
   review?: () => void;
   /** Opens the track limits when they leave out part of the track. */
   extend?: () => void;
+  /** Tracks again with the current limits. */
+  track?: () => void;
 };
 
 const dismissed = new Set<string>();
 
 /** The one place that tells a driver whether the track was recognized. */
-export default function TrackNotice({ state, source, setUp, retry, review, extend }: Props) {
+export default function TrackNotice({ state, source, setUp, retry, review, extend, track }: Props) {
   const [, update] = useState(0);
   if (state === "recognizing")
     return (
@@ -38,6 +40,18 @@ export default function TrackNotice({ state, source, setUp, retry, review, exten
         {review && <button type="button" onClick={review}>Review track</button>}
         {retry && <button type="button" onClick={retry}>Detect again</button>}
       </p>
+    );
+  // The results stay old until the next tracking, so nothing can dismiss this.
+  if (state === "outdated")
+    return (
+      <section className="banner warn trackNotice" role="alert">
+        <AlertTriangle size={22} />
+        <div>
+          <strong>These results use the previous track limits</strong>
+          <p>The track limits changed after this tracking. Track again to measure positions and laps inside the new limits.</p>
+        </div>
+        {track && <button type="button" className="cta" onClick={track}>Track again</button>}
+      </section>
     );
   const partial = state === "partial";
   const notice = state + "/" + source;

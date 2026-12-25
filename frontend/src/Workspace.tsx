@@ -1,6 +1,6 @@
 import { useExclusive } from "./useExclusive";
 import { useEditorFeedback } from "./flow/Feedback";
-import { gapScanNotice, limitsCutTrack, trackingNotice } from "./analysis/outcome";
+import { gapScanNotice, limitsCutTrack, limitsOutdated, trackingNotice } from "./analysis/outcome";
 import { analysisControls } from "./analysis/engine";
 import { useRecordingPlayback } from "./replay/useRecordingPlayback";
 import { calibrationFrame, type Mode } from "./flow/navigation";
@@ -120,6 +120,7 @@ export default function Workspace({
   });
   const scanningGaps = useRef(false);
   const cutTrack = useMemo(() => !!result && limitsCutTrack(result), [result]);
+  const outdated = !!result && limitsOutdated(result);
   const receipt = typeof stale === "object" ? stale : null;
   const reportIssue = typeof stale === "string" ? stale : receipt && "failed";
   const reportStale = !!reportIssue;
@@ -384,6 +385,11 @@ export default function Workspace({
       ...draft.inputs, result, savedEnd,
     }, confirmAction));
   }
+  function trackAgain() {
+    // The Cars step shows the progress.
+    switchMode("select");
+    void startJob("retry");
+  }
   async function applyCalibration(candidate: Cal, action: "save" | "adjust" | "auto" = "save") {
     const { data: value } = await storeCalibration(candidate);
     trackGrid.manual();
@@ -423,7 +429,7 @@ export default function Workspace({
       if (result && !refreshed) return;
       feedback.notify(
         mask
-          ? "Track limits saved. Start tracking to use them."
+          ? result ? "Track limits saved. Track again to use them." : "Track limits saved. Start tracking to use them."
           : "Track limits cleared.",
       );
     });
@@ -557,9 +563,9 @@ export default function Workspace({
     return (
       <Suspense fallback={<p>Opening report…</p>}>
         {feedback.reportBanner}
-        {cutTrack && (
-          <TrackNotice state="partial" source={source.key}
-            extend={locked ? undefined : extendLimits} />
+        {(outdated || cutTrack) && (
+          <TrackNotice state={outdated ? "outdated" : "partial"} source={source.key}
+            track={locked ? undefined : trackAgain} extend={locked ? undefined : extendLimits} />
         )}
         <AnalysisDesk
           // Keep the current player and selection mounted when an edit is cancelled.
@@ -691,7 +697,8 @@ export default function Workspace({
             task(() => applyCalibration(candidate, "adjust"))
           }
           returnToReport={returnTo === "analysis"}
-          proceed={leaveCalibration}
+          outdated={outdated}
+          proceed={outdated ? trackAgain : leaveCalibration}
         >
           {player}
         </GuidedGrid>
@@ -850,9 +857,9 @@ export default function Workspace({
           cancel={waiting ? undefined : () => task(cancel)}
         />
       )}
-      {!job && !trackGuided && (!calibrated || mode === "select") && (
+      {!job && (outdated || !trackGuided && (!calibrated || mode === "select")) && (
         <TrackNotice
-          state={!calibrated ? "missing" : cutTrack ? "partial" : "recognized"}
+          state={!calibrated ? "missing" : outdated ? "outdated" : cutTrack ? "partial" : "recognized"}
           source={source.key}
           setUp={mode === "scale" ? undefined : () => {
             trackGrid.manual();
@@ -864,6 +871,7 @@ export default function Workspace({
           }}
           review={locked ? undefined : adjustGrid}
           extend={cutTrack && !locked ? extendLimits : undefined}
+          track={locked ? undefined : trackAgain}
         />
       )}
       {!job && (mode === "scale" || mode === "finish") && !trackGuided && (
