@@ -99,8 +99,8 @@ export function linePending(s: Status) {
 export function startLine(s: Status) {
   if (!linePending(s)) return "";
   return s.finish.length
-    ? "Start line chosen automatically."
-    : "Choosing a start line…";
+    ? "Finish line chosen automatically."
+    : "Choosing a finish line…";
 }
 
 export function cameraHint(s: Status, mode?: Mode) {
@@ -176,7 +176,7 @@ export function setupHint(s: Status) {
   if (!s.area.length)
     return "Grid found. Mark the track area in the camera picture.";
   if (!s.finish.length)
-    return "Check the outline, then find cars. A start line is chosen automatically unless you mark one.";
+    return "Check the outline, then find cars. A finish line is chosen automatically unless you mark one.";
   return "Check the marks, then find cars.";
 }
 

@@ -195,7 +195,8 @@ class PracticeStore:
                     while resumed and at >= resumed[-1]:
                         resumed.pop()
                         restart = True
-                    if lap := clock.observe(at, (x, y), restart=restart):
+                    lap = clock.observe(at, (x, y), restart=restart)
+                    if lap and lap.whole:
                         laps.append(lap)
                 db.execute('DELETE FROM passages WHERE stint=?', (stint,))
                 db.execute('UPDATE stints SET summary=NULL WHERE id=?', (stint,))

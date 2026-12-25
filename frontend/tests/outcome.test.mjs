@@ -1,4 +1,4 @@
-import { gapScanNotice, limitsCutTrack, trackingNotice } from "../src/analysis/outcome.ts";
+import { gapScanNotice, limitsCutTrack, limitsOutdated, trackingNotice } from "../src/analysis/outcome.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -36,4 +36,15 @@ test("Repeated losses at the outline mean that it cuts through the track", () =>
   const wider = { drive_mask: { outer: [[0, -1.4], [4, -1.4], [4, 3], [0, 3]], holes: [] } };
   assert.equal(limitsCutTrack({ ...result(cut), calibration: wider }), false);
   assert.equal(limitsCutTrack({ ...result(cut), calibration: null }), false);
+});
+
+test("Results predate the limits until tracking runs with the current outline", () => {
+  const mask = (y) => ({ outer: [[0, y], [4, y], [4, 3]], holes: [] });
+  const outdated = (limits, now) => limitsOutdated({ limits, calibration: now && { drive_mask: now } });
+  assert.equal(outdated(mask(0), mask(0)), false);
+  assert.equal(outdated(mask(0), mask(-1)), true);
+  assert.equal(outdated(null, mask(0)), true, "limits added after tracking");
+  assert.equal(outdated(mask(0), null), true, "limits cleared after tracking");
+  assert.equal(outdated(null, { outer: [], holes: [] }), false);
+  assert.equal(outdated(undefined, mask(0)), false, "a report of an older version");
 });

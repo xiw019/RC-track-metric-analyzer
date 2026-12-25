@@ -1,3 +1,4 @@
+import type { DriveMaskData } from "../calibration/maskGeometry";
 import type { Point, Result, ResultCar } from "../types";
 
 const missed = (cars: ResultCar[]) =>
@@ -25,13 +26,19 @@ function distanceToRing([x, y]: Point, ring: Point[]) {
  * One exit can be a crash. Two or more mean that the outline cuts through a lane.
  */
 export function limitsCutTrack(result: Result) {
-  const outer = result.limits_applied && result.calibration?.drive_mask?.outer;
+  const outer = result.limits_applied && (result.limits ?? result.calibration?.drive_mask)?.outer;
   if (!outer || !outer.length) return false;
   const exits = result.cars.flatMap(({ samples }) => samples.filter((row, i) =>
     row.observed && row.world && samples[i + 1]?.observed === false &&
     distanceToRing(row.world, outer) <= 0.1));
   return exits.length > 1;
 }
+
+const limitsKey = (mask?: DriveMaskData | null) => mask?.outer.length ? JSON.stringify([mask.outer, mask.holes]) : "";
+
+/** The driver changed the track limits after this tracking, so its positions still follow the old ones. */
+export const limitsOutdated = ({ limits, calibration }: Pick<Result, "limits" | "calibration">) =>
+  limits !== undefined && limitsKey(limits) !== limitsKey(calibration?.drive_mask);
 
 function recoverySummary(res: Result) {
   const hits = res.recovery;

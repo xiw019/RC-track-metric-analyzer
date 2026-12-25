@@ -41,10 +41,11 @@ def install(db):
         PRIMARY KEY(analysis, track))''')
     # Seconds on the source clock, measured with setup revision analysis.laps_setup.
     # A lap ends at its crossing, like a Live passage. missed counts frames without
-    # an observation. sectors is a JSON list of three durations or NULL.
+    # an observation. sectors is a JSON list of three durations or NULL. duration is
+    # NULL when the car was lost too long to know how often it passed the line.
     db.execute('''CREATE TABLE lap (
         analysis TEXT NOT NULL, track INTEGER NOT NULL, number INTEGER NOT NULL,
-        at REAL NOT NULL, duration REAL NOT NULL, started REAL NOT NULL, estimated INTEGER NOT NULL,
+        at REAL NOT NULL, duration REAL, started REAL NOT NULL, estimated INTEGER NOT NULL,
         missed INTEGER NOT NULL, sectors TEXT,
         PRIMARY KEY(analysis, track, number),
         FOREIGN KEY(analysis, track) REFERENCES analysis_track(analysis, track) ON DELETE CASCADE) WITHOUT ROWID''')

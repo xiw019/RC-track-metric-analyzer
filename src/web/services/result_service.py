@@ -69,8 +69,11 @@ def _write_laps(db, analysis: str, setup: str, measured: Measured) -> None:
                (setup, measured.length, measured.finish and json.dumps(measured.finish), analysis))
 
 
-def saved_cars(db, analyses: list[str]) -> dict[str, list[dict]]:
-    """Read the lap lists of the given analyses in two queries, without opening their samples."""
+def saved_cars(db, analyses: list[str], *, timed=False) -> dict[str, list[dict]]:
+    """Read the lap lists of the given analyses in two queries, without opening their samples.
+
+    timed leaves out the spans without a lap time.
+    """
     keys = json.dumps(analyses)
     cars = {}
     for analysis, track, name, alias, summary in db.execute(
@@ -81,7 +84,8 @@ def saved_cars(db, analyses: list[str]) -> dict[str, list[dict]]:
             summary=json.loads(summary) if summary else car_summary([]))
     for analysis, track, number, at, duration, started, estimated, missed, sectors in db.execute(
             """SELECT analysis, track, number, at, duration, started, estimated, missed, sectors FROM lap
-               WHERE analysis IN (SELECT value FROM json_each(?)) ORDER BY analysis, track, number""", (keys,)):
+               WHERE analysis IN (SELECT value FROM json_each(?)) AND (duration IS NOT NULL OR NOT ?)
+               ORDER BY analysis, track, number""", (keys, timed)):
         cars[analysis][track]['laps'].append(dict(
             number=number, duration=duration, estimated=bool(estimated), start=started, end=at,
             missed=missed, sectors=sectors and json.loads(sectors)))

@@ -64,7 +64,7 @@ export async function checkSavedReport(page, origin) {
     assert.deepEqual([car, count], ["Amber", "1"]);
     assert.ok(Number(last) > 8.01 && Number(last) < 8.74, "Old lap times survived a finish clear");
     assert.equal(await page.getByText("No finish line is set. Lap times are unavailable.").count(), 0);
-    await page.getByText("Start line chosen automatically at the entry of the longest straight.").waitFor();
+    await page.getByText("Finish line chosen automatically at the entry of the longest straight.").waitFor();
     await back.press("Enter");
     await saved.and(page.locator(":focus")).waitFor();
   } finally {

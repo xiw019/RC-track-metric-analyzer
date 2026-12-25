@@ -21,6 +21,7 @@ from .receiver import HEIGHT, WIDTH, Receiver, WindowsReceiver, frame_rate, free
 from .track import TrackMap, scan_track
 
 MINIMUM_SECONDS = 2
+SCANS = 4    # Pictures searched for ordinary seams before the slow search for dotted mats.
 TIMING_STOPPED = 'Timing stopped. Check storage and restart automatic timing.'
 CAPTURE_CHANGED = 'The camera changed. Check the current view and try again.'
 TIMING_ONLY = 'Only automatic timing uses track marks.'
@@ -275,10 +276,21 @@ class LiveSession:
                                           args=(self._picture[1], self._scan_cancel, reuse_finish))
             self._scan.start()
 
+    def _views(self, jpeg, cancel):
+        """The requested picture, then the latest one each time the search needs another."""
+        yield _decode(jpeg)
+        for _ in range(SCANS - 1):
+            with self._change:
+                latest = self._picture and self._picture[1]
+            if cancel.is_set() or not latest or latest is jpeg:
+                return
+            jpeg = latest
+            yield _decode(jpeg)
+
     def _detect(self, jpeg, cancel, reuse_finish):
         track = None
         try:
-            track = scan_track(_decode(jpeg), cancel)
+            track = scan_track(self._views(jpeg, cancel), cancel)
             if track and not cancel.is_set():
                 try:
                     track.extract_features()

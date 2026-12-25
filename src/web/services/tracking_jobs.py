@@ -352,11 +352,15 @@ class TrackingJobs:
             'end_frame': last,
             'engine': tracker.engine,
             'limits_applied': allowed is not None,
+            # The report carries the current limits. These tell whether the tracks are older.
+            'limits': job.boundary.calibration and job.boundary.calibration.drive_mask.model_dump(),
             'cars': cars,
         }
         if request.keep_prefix:
             old = recording.read_tracks(expected=job.tracks_version)
             restore_prefix(old, result, request.frame, path=path)
+            if 'limits' in old:
+                result['limits'] = old['limits']
         offset = 0.66 if request.rf_detr else 0.85 if request.bidirectional else 1.0
         # Only engines with independent preparation can borrow prefetched frames.
         with tracking_frames(

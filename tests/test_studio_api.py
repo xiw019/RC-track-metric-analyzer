@@ -640,6 +640,27 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(job['status'], 'done', job)
         return self.client.get(f'/api/videos/{self.id}/results').json()
 
+    def test_a_report_names_the_limits_that_its_tracking_used(self):
+        url = f'/api/videos/{self.id}'
+        body = dict(frame=2, end_frame=9, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])
+        self.assertIsNone(self.wait_for_result(self.client.post(url + '/track', json=body))['limits'])
+        cal = dict(points=[[0, 0], [100, 0], [100, 80], [0, 80]], width=1, height=.8)
+        narrow = dict(outer=[[0, 0], [20, 0], [20, 30], [0, 30]], holes=[])
+        wide = dict(narrow, outer=[[0, 0], [20, 0], [20, 30], [0, 29]])
+        self.client.put(url + '/calibration', json=dict(cal, drive_mask=narrow)).raise_for_status()
+        report = self.wait_for_result(self.client.post(url + '/track', json=body))
+        self.assertEqual(report['limits'], report['calibration']['drive_mask'])
+        self.client.put(url + '/calibration', json=dict(cal, drive_mask=wide)).raise_for_status()
+        current = self.client.get(url + '/results').json()
+        self.assertEqual((current['limits'], current['calibration']['drive_mask']), (narrow, wide))
+        # A gap scan and a correction keep positions that the old limits decided.
+        self.assertEqual(self.wait_for_result(self.client.post(url + '/recover', json=dict(
+            rf_detr=False, bidirectional=True)))['limits'], narrow)
+        corrected = dict(id=1, name='A', bbox=[30, 40, 20, 15])
+        self.assertEqual(self.wait_for_result(self.client.post(url + '/track', json=dict(
+            frame=5, end_frame=9, cars=[corrected], keep_prefix=True)))['limits'], narrow)
+        self.assertEqual(self.wait_for_result(self.client.post(url + '/track', json=body))['limits'], wide)
+
     def test_job_visibility_and_cancellation_before_publication(self):
         url = f'/api/videos/{self.id}'
         body = dict(frame=2, cars=[dict(id=1, name='A', bbox=[24, 40, 20, 15])])

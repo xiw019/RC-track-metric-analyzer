@@ -47,6 +47,13 @@ function overheadOrigin({ maskOrigin, gridOrigin, ppm }: BirdProjection): Point 
   return maskOrigin ? [-maskOrigin[0] * ppm, -maskOrigin[1] * ppm] : gridOrigin;
 }
 
+/** The default finish line in map pixels. The report has it in floor metres. */
+export function automaticLine({ bird, finish }: Pick<Result, "bird" | "finish">): Point[] {
+  if (!bird || !finish.default || !finish.world) return [];
+  const [left, top] = overheadOrigin(bird);
+  return finish.world.map(([x, y]) => [left + x * bird.ppm, top + y * bird.ppm]);
+}
+
 // All recordings share one timeline. Aligned traces unlock comparison only
 // when every recorded lap is represented, including laps from slower cars.
 export function recordingSession(v: Video, r: Result | null, version?: string, owner?: ReportOwner) {
@@ -61,8 +68,10 @@ export function recordingSession(v: Video, r: Result | null, version?: string, o
     const measured = chrono?.cars?.[String(car.id)];
     const samples = frameIndex(car.samples);
     hasSpeed ||= samples.hasSpeed;
-    if (!car.laps.length) complete = false;
-    const laps = car.laps.map((l) => {
+    // A span in which the car was lost has no lap time to compare.
+    const timed = car.laps.flatMap((lap) => lap.lap_time == null ? [] : { ...lap, lap_time: lap.lap_time });
+    if (!timed.length) complete = false;
+    const laps = timed.map((l) => {
       count++;
       const trace = measured?.laps?.[String(l.lap_number)];
       if (
@@ -85,7 +94,6 @@ export function recordingSession(v: Video, r: Result | null, version?: string, o
         est: !!l.estimated,
         sec: trace?.sectors,
         time: trace?.time,
-        speed: trace?.speed,
       };
     });
     return {
@@ -129,11 +137,7 @@ export function recordingSession(v: Video, r: Result | null, version?: string, o
     limits: calibration?.drive_mask?.outer,
     origin: bird && overheadOrigin(bird),
     ppm: bird?.ppm,
-    // The line of the driver is in map pixels. The default line is in floor metres.
-    finish: bird?.finish.length ? bird.finish : (bird && r.finish.default && r.finish.world?.map(([x, y]): Point => {
-      const [left, top] = overheadOrigin(bird);
-      return [left + x * bird.ppm, top + y * bird.ppm];
-    })) || [],
+    finish: bird?.finish.length ? bird.finish : r ? automaticLine(r) : [],
     turns: chrono?.corners ?? [],
     length: chrono?.length,
     path: chrono?.path,

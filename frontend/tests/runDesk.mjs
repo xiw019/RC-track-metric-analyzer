@@ -41,7 +41,7 @@ function checkTelemetry(stats, result) {
       const gap = elapsed - other;
       const frame = Math.round((first.start_time + elapsed) * result.video.fps);
       const row = car.samples[frame];
-      const speed = laps[1].speed[i] / (unit === "mph" ? 1.609344 : 1);
+      const speed = row.speed / (unit === "mph" ? 1.609344 : 1);
       const metres = ((i * distance) / 200).toFixed(1);
       const sector = i < 67 ? 1 : i < 134 ? 2 : 3;
       assert.deepEqual(

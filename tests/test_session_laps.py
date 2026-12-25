@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 from run_fixture import RunClient, act_as, publish_tracks, save_setup
 
-from src.analysis.timing import Clock, Policy, default_finish, session_laps
+from src.analysis.timing import LIVE, Clock, Policy, default_finish, session_laps
 from src.web.api import create_api
 from src.web.measurements import analyse, matrix_for
 from src.web.schemas import Calibration, TimingLine
@@ -151,7 +151,7 @@ class TimingTests(unittest.TestCase):
     def test_subframe_timestamps_and_video_frame_indices(self):
         points = [(10,25,17),(11,25,21),(12,31,22),(13,31,19),(14,25,19),(15,25,24)]
         rows = [dict(frame=frame, x=x, y=y, observed=True) for frame, x, y in points]
-        lap, = session_laps(rows, 10, GATE, world=False, policy=Policy(minimum=1, gap=1, bridge=True, lock=False))
+        lap, = session_laps(rows, 10, GATE, world=False, policy=Policy(minimum=1, gap=1, lost=99, lock=False))
         self.assertEqual((lap.start_frame, lap.end_frame), (11,15))
         self.assertEqual((lap.traj_start_idx, lap.traj_end_idx), (1,5))
         self.assertAlmostEqual(lap.start_time, 1.075)
@@ -211,6 +211,28 @@ class TimingTests(unittest.TestCase):
         self.assertFalse(first.estimated)
         self.assertEqual(first.missing_frames, 16)
         self.assertFalse(second.has_gaps)
+        # The car was gone for 17/30 s, long enough to pass the line unseen.
+        self.assertIsNone(first.lap_time)
+        self.assertAlmostEqual(second.lap_time, 1.)
+
+    def test_a_loss_over_the_limit_leaves_one_span_without_a_time_in_either_input(self):
+        # A lap takes 2 s. The car crosses the line on frame 13 and every 60 frames after it.
+        line = ((450., 300.), (550., 300.))
+        def drive(seen, back):
+            turns = [(frame, math.tau * (frame - 13) / 60) for frame in range(400) if not seen < frame < back]
+            return [dict(frame=frame, x=300 + 200*math.cos(turn), y=300 + 200*math.sin(turn), observed=True)
+                    for frame, turn in turns]
+        for seen, back, times in ((127, 138, [2]*6),              # a crossing inside 0.37 s is estimated
+                                  (126, 139, [2, None, 2, 2, 2]),
+                                  (113, 153, [2, None, 2, 2, 2]),  # the straight segment misses the line
+                                  (90, 103, [2, None, 2, 2, 2, 2])):  # one lap, but nobody saw all of it
+            with self.subTest(seen=seen, back=back):
+                rows = drive(seen, back)
+                laps = session_laps(rows, 30, line, world=False)
+                self.assertEqual([lap.lap_time and round(lap.lap_time, 2) for lap in laps], times)
+                clock = Clock(line, LIVE)
+                spans = [clock.observe(row['frame']/30, (row['x'], row['y'])) for row in rows]
+                self.assertEqual([round(span.duration, 2) if span.whole else None for span in spans if span], times)
 
     def test_manual_reacquisition_closes_gate_gap_without_filling_telemetry(self):
         rows = circuit()
@@ -260,7 +282,7 @@ class TimingTests(unittest.TestCase):
         self.assertIsNone(car['samples'][73]['g_total'])
 
     def test_touches_reverse_passes_and_chatter_do_not_count(self):
-        clock = Clock(GATE, Policy(minimum=1, gap=1, bridge=True, lock=False))
+        clock = Clock(GATE, Policy(minimum=1, gap=1, lost=99, lock=False))
         touch = [(25,17), (25,20), (25,17), (25,20), (26,20), (25,21)]
         for i, point in enumerate(touch):
             clock.observe(i, point)

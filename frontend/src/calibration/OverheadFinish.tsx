@@ -36,6 +36,8 @@ type Props = {
   view: BirdProjection;
   car?: ResultCar;
   cars?: ResultCar[];
+  /** The line that the system chose for these laps, while the driver has none. */
+  automatic?: Point[];
   hasLine: boolean;
   onClose: () => void;
   onCamera: () => void;
@@ -53,6 +55,7 @@ export default function OverheadFinish({
   view,
   car,
   cars,
+  automatic = [],
   hasLine,
   onClose,
   onCamera,
@@ -93,7 +96,10 @@ export default function OverheadFinish({
   const shown = drag
     ? points.map((p, i) => (drag.index === i ? drag.point : p))
     : (preview ?? points);
-  const span = lineLength(shown);
+  // The automatic line has no handles. A drawn line replaces it.
+  const replaceable = !shown.length && automatic.length === 2;
+  const line = replaceable ? automatic : shown;
+  const span = lineLength(line);
   const tooShort = points.length === 2 && lineLength(points) < 2;
   const canSave =
     enabled &&
@@ -209,28 +215,28 @@ export default function OverheadFinish({
             hidden={!showPath}
           />
         )}
-        {shown.length === 2 && (
+        {line.length === 2 && (
           <svg
             viewBox={"0 0 " + view.width + " " + view.height}
             preserveAspectRatio="none"
             aria-hidden="true"
           >
             <line
-              x1={shown[0][0]}
-              y1={shown[0][1]}
-              x2={shown[1][0]}
-              y2={shown[1][1]}
+              x1={line[0][0]}
+              y1={line[0][1]}
+              x2={line[1][0]}
+              y2={line[1][1]}
               stroke="#071014"
               strokeWidth={6}
               vectorEffect="non-scaling-stroke"
             />
             <line
-              x1={shown[0][0]}
-              y1={shown[0][1]}
-              x2={shown[1][0]}
-              y2={shown[1][1]}
+              x1={line[0][0]}
+              y1={line[0][1]}
+              x2={line[1][0]}
+              y2={line[1][1]}
               stroke={preview ? "white" : "var(--amber)"}
-              strokeDasharray={preview ? "5 4" : undefined}
+              strokeDasharray={preview || replaceable ? "5 4" : undefined}
               strokeWidth={3}
               vectorEffect="non-scaling-stroke"
             />
@@ -263,6 +269,8 @@ export default function OverheadFinish({
             ? "Drag A or B to cover the full width of one lane."
             : points.length === 1
               ? "Place B on the opposite edge of the same lane."
+              : replaceable
+              ? "Automatic line in use. Draw across the full width of one lane to replace it."
               : "Draw across the full width of one lane, from edge to edge."}
         </span>
         {span > 0 && <strong>{(span / view.ppm).toFixed(2)} m</strong>}

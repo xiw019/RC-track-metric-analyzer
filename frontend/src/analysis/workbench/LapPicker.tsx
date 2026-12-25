@@ -13,7 +13,6 @@ const completeBlock = {
 } as const;
 type Block = {
   laps: RunLap[];
-  start: number;
   selected: ReadonlyMap<string, string>;
   toggle: (lap: RunLap) => void;
 };
@@ -38,17 +37,16 @@ type Buttons = Block & { limited: boolean };
 function sameButtons(a: Buttons, b: Buttons) {
   return (
     a.toggle === b.toggle &&
-    a.start === b.start &&
     a.laps.length === b.laps.length &&
     a.limited === b.limited &&
     a.laps.every((lap, i) =>
-      lap.id === b.laps[i].id && lap.duration === b.laps[i].duration && a.selected.get(lap.id) === b.selected.get(lap.id),
+      lap.id === b.laps[i].id && lap.ordinal === b.laps[i].ordinal && lap.duration === b.laps[i].duration && a.selected.get(lap.id) === b.selected.get(lap.id),
     )
   );
 }
 
-const LapButtons = memo(function LapButtons({ laps, start, selected, toggle, limited }: Buttons) {
-  return laps.map((lap, i) => {
+const LapButtons = memo(function LapButtons({ laps, selected, toggle, limited }: Buttons) {
+  return laps.map((lap) => {
     const color = selected.get(lap.id);
     return (
       <button
@@ -58,7 +56,7 @@ const LapButtons = memo(function LapButtons({ laps, start, selected, toggle, lim
         style={color ? ({ "--lap-color": color } as CSSProperties) : undefined}
         onClick={() => toggle(lap)}
       >
-        Lap {start + i + 1}{" "}
+        Lap {lap.ordinal}{" "}
         <b>{`${lap.estimated ? "≈ " : ""}${num(lap.duration)} s`}</b>
       </button>
     );
@@ -88,7 +86,6 @@ export const LapPicker = memo(function LapPicker({
             return (
               <LapBlock
                 key={start}
-                start={start}
                 laps={row.runLaps.slice(start, start + blockSize)}
                 selected={selected}
                 toggle={toggle}

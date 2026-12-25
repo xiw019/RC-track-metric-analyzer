@@ -115,9 +115,9 @@ def _live_cars(db, workspace, session, runs):
     return journal
 
 
-def _recorded_cars(db, session, scopes):
+def _recorded_cars(db, session, scopes, *, timed=False):
     """The cars of each (run, link, analysis), keyed by Run."""
-    saved = saved_cars(db, [analysis for _, _, analysis in scopes])
+    saved = saved_cars(db, [analysis for _, _, analysis in scopes], timed=timed)
     # Unassigned observations cannot group across links or analysis generations.
     keys = {(analysis, car['track']): f"{link}/{analysis}/{car['track']}"
             for _, link, analysis in scopes for car in saved[analysis]}
@@ -162,7 +162,7 @@ def standings(workspace, session):
         scopes = [(run, result['id'], index[result['id']][0].id)
                   for run, result in selected.items() if result['kind'] == 'recording']
         live = [run for run, result in selected.items() if result['kind'] == 'live']
-        cars = _live_cars(db, workspace, session, live) | _recorded_cars(db, session, scopes)
+        cars = _live_cars(db, workspace, session, live) | _recorded_cars(db, session, scopes, timed=True)
         for run in selected:
             entries.extend(cars.get(run, ()))
     by_run = {run: vehicle_summaries(list(rows)) for run, rows in groupby(entries, key=lambda row: row['run'])}

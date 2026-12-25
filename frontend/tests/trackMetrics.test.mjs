@@ -95,12 +95,19 @@ test("The gap follows the reference lap of the driver, else the fastest lap", ()
 
 test("The panel names an automatic line and offers the editor only where one exists", () => {
   const chosen = { ...recorded, finish: { placed: true, default: true } };
-  const note = /Start line chosen automatically at the entry of the longest straight\./;
+  const note = /Finish line chosen automatically at the entry of the longest straight\./;
   assert.match(html(chosen, { placeLine() {} }), note);
   assert.match(html(chosen, { placeLine() {} }), /Place the line/);
   assert.doesNotMatch(html(chosen), /Place the line/);
   assert.doesNotMatch(html(recorded, { placeLine() {} }), /chosen automatically|Place the line/);
   assert.match(html({ ...recorded, finish: { placed: false, default: false } }), /No finish line is set/);
+});
+
+test("A Run that is still timed says that Studio will choose its line", () => {
+  const waiting = { ...finishedLive, open: true, finish: { placed: false, default: false } };
+  assert.match(html(waiting), /Studio chooses a finish line once a car completes a circuit\./);
+  assert.doesNotMatch(html(waiting), /No finish line is set/);
+  assert.match(html({ ...waiting, open: false }), /No finish line is set/);
 });
 
 test("Tracks and Stints of one vehicle share a row, and each lap keeps its own address", () => {
@@ -129,4 +136,14 @@ test("A recorded trace is read by its original track and lap from the pinned gen
   const lap = { id: "camera/a/9/4", car: "camera/a/9", number: 4, ordinal: 7 };
   const { signal } = new AbortController();
   assert.deepEqual(await fetchLap({ sessionId: "s", runId: "r", linkId: "camera" }, lap, "tracks.setup", signal), trace);
+});
+
+test("A span without a lap time shows as incomplete and never as the best lap", () => {
+  const metrics = structuredClone(recorded);
+  metrics.laps[0].duration = null;
+  const [row] = vehicleRows(metrics);
+  assert.deepEqual([row.runLaps.map((lap) => lap.ordinal), row.incomplete.map((lap) => lap.ordinal)], [[2], [1]]);
+  const { rows } = table(html(metrics, { toggleLap() {} }), "Lap times");
+  assert.deepEqual(rows[0], ["", "White", "1", "Incomplete", "—", "—", "—", "—", "4"]);
+  assert.equal(rows[1][7], "Best");
 });

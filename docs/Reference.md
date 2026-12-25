@@ -65,7 +65,9 @@ For a single car, use **Reselect car** when it reappears. Resuming keeps earlier
 
 ### Why a lap can have a time and no speed
 
-Two consecutive crossings in the same direction complete a lap. If a car disappears near the finish, Studio joins its last and next reliable positions. When that segment crosses the line, Studio assumes constant speed along it and estimates the crossing time. Both laps that share the crossing carry an estimate marker, shown as ≈ in **Run overview** or **Est.** in the detailed tools. Studio infers at most one crossing per gap and never extends a path beyond its observations.
+Two consecutive crossings in the same direction complete a lap. If a car disappears near the finish for at most 0.4 seconds, Studio joins its last and next reliable positions. When that segment crosses the line, Studio assumes constant speed along it and estimates the crossing time. Both laps that share the crossing carry an estimate marker, shown as ≈ in **Run overview** or **Est.** in the detailed tools. Studio infers at most one crossing per gap and never extends a path beyond its observations.
+
+A car that is lost for more than 0.4 seconds can pass the line unseen. The span between the crossings around that loss is listed as **Incomplete**, without a time. It never counts as a lap, a best lap or part of an average. Extend the track limits or move the camera so that the car stays visible, then track again.
 
 The missing speed readings stay blank. Move the line to a more visible straight and save it to time the existing paths again. A display with three decimal places can suggest more precision than the recording supports. At 60 fps, frames are about 0.017 s apart.
 

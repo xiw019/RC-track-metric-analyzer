@@ -1,11 +1,8 @@
-import type { Lap, ResultCar } from "../types";
+import type { ResultCar } from "../types";
 
 export function fastest(car: Pick<ResultCar, "laps">) {
-  let best: Lap | undefined;
-  for (const lap of car.laps) {
-    if (!best || lap.lap_time < best.lap_time) best = lap;
-  }
-  return best;
+  const timed = car.laps.flatMap((lap) => lap.lap_time == null ? [] : { lap, time: lap.lap_time });
+  return timed.length ? timed.reduce((best, item) => item.time < best.time ? item : best).lap : undefined;
 }
 
 function nameCell(car: ResultCar) {

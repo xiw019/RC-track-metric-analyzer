@@ -1232,13 +1232,21 @@ try {
   await expectMovingPreview();
   await markOval(false);
   await home.locator(".runSummary tbody tr").first().waitFor();
-  await home.getByText("Start line chosen automatically.", { exact: true }).waitFor();
+  await home.getByText("Finish line chosen automatically.", { exact: true }).waitFor();
   assert.ok(await button("Finish line").isEnabled());
   const all = await read("live");
   assert.equal(all.scope, "all");
   assert.equal(all.run_name, "Afternoon");
   assert.ok(!all.selected_only);
   await checkTimingBoard({ page, home, button, read, failProbe });
+  const number = home.locator(".metricLaps td button").first();
+  await number.waitFor({ timeout: 35000 });
+  const right = (cell) => cell.evaluate((el) => {
+    const { right } = el.getBoundingClientRect();
+    return el.matches("th") ? right - parseFloat(getComputedStyle(el).paddingRight) : right;
+  });
+  assert.ok(Math.abs(await right(number) - await right(home.locator(".metricLaps th").nth(2))) < 1.5,
+    "A lap number stands under its header");
   await button("Lap Analysis").click();
   const laps = home.locator(".runLaps section button");
   await laps.first().click({ timeout: 35000 });
