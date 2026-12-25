@@ -96,7 +96,11 @@ class StandingsScaleTests(unittest.TestCase):
         recorded = entries[len(live):]
         self.assertEqual([(r['run'], r['link'], r['vehicle'], r['name'], r['review']) for r in recorded], expected)
         self.assertEqual(len(recorded[0]['laps']), 2)
-        self.assertTrue(all(r['laps'] == recorded[0]['laps'] for r in recorded))
+        # Every link measured the same clip. Its lap keys name the link, its times and summary do not.
+        times = [[(lap['number'], lap['duration'], lap['start'], lap['end']) for lap in r['laps']] for r in recorded]
+        self.assertTrue(all(row == times[0] for row in times))
+        self.assertTrue(all(r['summary'] == recorded[0]['summary'] for r in recorded))
+        self.assertEqual(recorded[0]['summary']['laps'], 2)
         self.assertEqual(len({r['id'] for r in recorded}), len(recorded))
         for row in recorded:
             self.assertEqual(row['vehicle_id'], row['id'] if row['review'] else target['vehicle_id'])

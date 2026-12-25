@@ -17,7 +17,7 @@ from src.domain.activity import ActivitySession
 from src.domain.livery import AppearanceMemory, ReturnConfidence
 from src.analysis.timing import LIVE, Clock, Crossing
 from src.domain.practice import MAX_CARS, Attendance, Observation, Track, resolve_returns
-from src.live.practice import Practice, returning_vehicle
+from src.live.practice import Practice, now_rows, returning_vehicle
 from src.web.routes.live import StintMove
 from src.web.services.vehicle_library import VehicleLibrary
 from src.web.services.activity_catalogue import CatalogueUnavailable, Conflict, NotFound
@@ -492,6 +492,11 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(departed['reason'], 'absent')
         self.assertEqual(active['run'], departed['run'])
         self.assertEqual(len(active['laps']), board[0]['count'])
+        # The live reading names the Stint that the stored metrics list, and the lap in progress.
+        now, = now_rows(board)
+        self.assertEqual((now['car'], now['lap'], now['observed']), (active['id'], board[0]['count'] + 1, True))
+        self.assertAlmostEqual(now['elapsed'], board[0]['current'])
+        self.assertEqual([now[k] for k in ('speed', 'accel', 'g_long', 'g_lat', 'g_total')], [None] * 5)
         # Each crossing stored the summary that standings and the Run metrics load.
         summary = active['summary']
         self.assertEqual((summary['laps'], summary['last']), (board[0]['count'], active['laps'][-1]['duration']))

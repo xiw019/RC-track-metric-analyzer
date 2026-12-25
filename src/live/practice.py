@@ -43,6 +43,17 @@ class Stint:
             self.recent.append(dict(number=self.count, time=duration, estimated=lap.estimated))
 
 
+def now_rows(board):
+    """The live reading of each car on the board, in the names of the Run metrics contract.
+
+    car is the Stint that the stored metrics list. Speed needs a floor scale. The
+    acceleration and G channels wait for Live motion metrics.
+    """
+    return [dict(car=car['stint'], lap=car['count'] + 1, elapsed=car['current'], speed=car.get('speed'),
+                 accel=None, g_long=None, g_lat=None, g_total=None, observed=car['position']['observed'])
+            for car in board]
+
+
 def returning_vehicle(profile, history, busy):
     """A single paint colour cannot establish identity across outings."""
     palette, size = profile
@@ -231,7 +242,7 @@ class Practice:
             if at - car.seen > REJOIN or car.uncertain:
                 continue
             start = record.gate.start
-            board.append(dict(id=record.vehicle, name=f'Car {record.vehicle}', best=record.best,
+            board.append(dict(id=record.vehicle, stint=record.id, name=f'Car {record.vehicle}', best=record.best,
                               laps=list(record.recent), count=record.count, review=record.review,
                               current=at - start.at if start is not None and observed else None,
                               position=dict(bbox=car.observation.box, observed=observed)))

@@ -21,7 +21,36 @@ The review found one root cause on each side. On the server, recorded evidence l
 
 Live and recorded input then differ in who writes analysis, observation and lap rows, in the clock and in the capture lifecycle. Keep positions at frame rate in a side table and keep the writer queue. Keep the tracker stack, calibration mathematics and the camera lifecycle. Follow the [delivery register](ProjectChecklist.md#system-rebuild-from-94622bc).
 
-**Recorded evidence after R56.** The catalogue owns every recorded fact that can change. `setup` holds the calibration, timing line and lens of one source with an integer revision. Each write compares and bumps that revision in one transaction, so two editors at the same revision produce exactly one conflict. `analysis` holds one row per source for its current tracking publication. The worker writes the samples once to `studio/{link}/tracks-{analysis}.json`, measures the laps, then replaces the row, its `analysis_track` rows and its `lap` rows in one transaction. That insert is the commit. A failed, cancelled or killed rerun leaves the previous row and file. A samples file without a row is removed at the next start. `analysis.laps_setup` names the setup revision the laps were measured with. A result is ready when it equals the current revision. A setup write measures the laps again when the saved geometry still applies. Laps stay pending only for a calibrated source whose new geometry needs the video. The next report read with the recording aligns the frames and stores them. Standings, Run results, lap lists and vehicle assignment read these rows and never open a samples file. `X-RC-Setup` carries the revision and `X-RC-Tracks` the analysis id, followed by a rename counter after a display rename. The client treats both as opaque. The floor grid document had no writer and is gone. Live `passages` stay separate until the lap tables merge. Map `lap.analysis` and `lap.track` to a Stint, and `lap.at`, `lap.duration` and `lap.number` to the passage columns of the same names. `lap.started` and `lap.estimated` have no Live counterpart yet.
+**Recorded evidence after R56.** The catalogue owns every recorded fact that can change. `setup` holds the calibration, timing line and lens of one source with an integer revision. Each write compares and bumps that revision in one transaction, so two editors at the same revision produce exactly one conflict. `analysis` holds one row per source for its current tracking publication. The worker writes the samples once to `studio/{link}/tracks-{analysis}.json`, measures the laps, then replaces the row, its `analysis_track` rows and its `lap` rows in one transaction. That insert is the commit. A failed, cancelled or killed rerun leaves the previous row and file. A samples file without a row is removed at the next start. `analysis.laps_setup` names the setup revision the laps were measured with. A result is ready when it equals the current revision. A setup write measures the laps again when the saved geometry still applies. Laps stay pending only for a calibrated source whose new geometry needs the video. The next report read with the recording aligns the frames and stores them. Standings, Run results, lap lists and vehicle assignment read these rows and never open a samples file. `X-RC-Setup` carries the revision and `X-RC-Tracks` the analysis id, followed by a rename counter after a display rename. The client treats both as opaque. The floor grid document had no writer and is gone. Live `passages` stay separate until the lap tables merge. Map `lap.analysis` and `lap.track` to a Stint, and `lap.at`, `lap.duration` and `lap.number` to the passage columns of the same names. A passage started at `at - duration` and is never estimated, because the Live clock does not time across a gap.
+
+**Run metrics after R64.** [metrics.py](../src/analysis/metrics.py) computes every value a driver reads and [timing.py](../src/analysis/timing.py) holds the only lap clock. A Live capture feeds the clock one observation per frame. A recording folds its samples through it at publication. The two inputs differ in one explicit `Policy`. `LIVE` times one locked direction once per circuit and never times across a gap. `recorded(fps)` pairs consecutive crossings in the same direction and joins a gap with one estimated crossing. Speed uses one `Chord` helper for both inputs, over at most four steps of one continuous run of positions.
+
+`metrics.car_summary` is the stored record of one car in one Run. Recorded publication and each setup change write it to `analysis_track.summary` together with the `lap` rows, their `missed` frames and `sectors`, and `analysis.length`. The Live writer stores it in `stints.summary` in the transaction of each passage. A passage maps to a lap as `started = at - duration` and `estimated = false`. Motion values of a Live capture are null until Live motion is measured. Standings, the Run metrics read and the lap lists load these rows. The catalogue is `run-library-v6.sqlite3`.
+
+`GET /api/activities/{session}/runs/{run}/metrics` returns the stored metrics of one Run in one shape for both inputs. It reads the adopted result. `?source=live` or `?source={link id}` names another result of the Run. It answers 404 when the Run has no such result, 409 when several recordings wait for a choice and 503 while a calibrated recording still needs its video to measure laps.
+
+```
+{ session_id, run_id,
+  source: "live" | link id,
+  open: bool,                 // a Live capture that is still being written
+  calibrated: bool,           // a floor scale exists, so speed and distance can exist
+  track_detected: bool,       // a driving boundary is saved with that floor scale
+  finish: { placed: bool, default: bool },
+  lap_length: number | null,  // metres, when laps align by distance
+  cars: [{ id, label, review: bool, on_track: bool | null, vehicle_id, vehicle: number | null,
+           laps, last, best, average, consistency, ideal,
+           peak_speed, average_speed, distance, peak_g, observed }],
+  laps: [{ id, car, number, duration, start, estimated: bool, missed: number | null,
+           sectors: [s1, s2, s3] | null }] }
+```
+
+* `cars[].id` is the Stint id for a Live capture and `{link}/{analysis}/{track}` for a recording. `laps[].car` repeats it and `laps[].id` is `{car}/{number}`. `vehicle_id` is the library vehicle, or the car id while a recorded track is unassigned. `on_track` is null for a recording.
+* Times are seconds on the clock of the input. `laps` is a count, `last`, `best`, `average` and `ideal` are seconds, `consistency` is a percentage, `peak_speed` and `average_speed` are km/h, `distance` is metres, `peak_g` is g and `observed` is a share from 0 to 1.
+* `average` is the clean average. It leaves out laps slower than 1.07 times the median lap. `consistency` needs three clean laps. `peak_speed` and `peak_g` must hold for 0.1 s. `ideal` adds the best three sectors.
+* A value is null when it cannot be measured. Lap values are null without laps. `ideal`, `sectors` and `lap_length` need distance alignment, which needs a floor scale. Motion values need a floor scale and are null for every Live capture at this stage. `missed` and `sectors` are null for Live laps.
+* The reading of a car at one instant uses the names `car, lap, elapsed, speed, accel, g_long, g_lat, g_total, observed`. For an open Live capture `GET /api/live` carries it as `now`, one row per car on the board, where `car` is the Stint id. For recorded playback the client looks the same channel names up in the samples of the report at the playhead.
+
+Session standings return the same rows as `entries`, each with its stored `summary` and its laps nested. The report keeps `car.stats` and `chrono` for the current desk beside `car.summary`. The older reads `/api/practice/{session}/runs/{run}` and `/sources/{link}/summary` stay until the client loads the metrics read.
 
 ## Vehicle assignment and analysis reports
 
@@ -179,7 +208,7 @@ See [Vehicle identity and streaming storage](IdentityStorage.md) for the current
 
 ## Session and Run ownership
 
-The first catalogue write installs [the complete schema](../src/web/services/catalogue_schema.py) in one transaction in `run-library-v5.sqlite3` per owner. Recording-first and Live-first visits use the same identity directory, timing tables and visible parent keys. A failed bootstrap can retry. Opening a library recovers interrupted capture separately. No previous experimental catalogue is read or migrated. Keep the original libraries and media for rollback. The v5 file adds the setup, analysis and lap tables. A v4 library and its `studio` files are left untouched and unread.
+The first catalogue write installs [the complete schema](../src/web/services/catalogue_schema.py) in one transaction in `run-library-v6.sqlite3` per owner. Recording-first and Live-first visits use the same identity directory, timing tables and visible parent keys. A failed bootstrap can retry. Opening a library recovers interrupted capture separately. No previous experimental catalogue is read or migrated. Keep the original libraries and media for rollback. The v5 file adds the setup, analysis and lap tables. A v4 library and its `studio` files are left untouched and unread.
 
 A Session save cannot drop a Run or detach a recording by omission. Only explicit Trash changes Run visibility. A stale version or incomplete tree rolls back the whole transaction. Hiding a Session also hides the original Run evidence from photo learning and standings. Restoration keeps independently hidden children hidden.
 
@@ -491,7 +520,7 @@ A restore consumes the entry once. Restoring a Session advances its version. Res
 
 ```text
 users/{owner}/
-    run-library-v5.sqlite3     events, activities, runs, run_sources, recording_views, setup, analysis, analysis_track, lap, activity_trash, timing and identities
+    run-library-v6.sqlite3     events, activities, runs, run_sources, recording_views, setup, analysis, analysis_track, lap, activity_trash, timing and identities
     tracks.sqlite3          tracks, layouts, revisions
     videos/                 original media
     studio/{link_id}/       tracks-{analysis}.json, report-motion.npz, alignment.npz, bird-*.jpg, preview.mp4

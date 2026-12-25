@@ -125,7 +125,7 @@ class LiveTrackTests(unittest.TestCase):
         session.set_marks(track.area, [[100, 100], [200, 100]], track_id=track.id, begin=True)
         session._arrived(1, .1, scene())
         engine = session.practice.engine
-        car = dict(id=5, position=dict(bbox=[1, 2, 3, 4], observed=True))
+        car = dict(id=5, stint='s', count=0, current=None, position=dict(bbox=[1, 2, 3, 4], observed=True))
         with patch.object(engine, 'step', return_value=[car]) as step:
             session._arrived(2, .15, scene())
             self.assertEqual(session.preview(1, 1)[3], ((5, True, 1, 2, 3, 4),))

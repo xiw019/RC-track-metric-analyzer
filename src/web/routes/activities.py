@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import date
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,7 +19,7 @@ from ..services.activity_catalogue import CatalogueUnavailable, Conflict, NotFou
 from ..services.activity_workspace import ActivityWorkspace
 from ..services.recording_assignments import recording_assignments
 from ..services.recording_store import RecordingStore
-from ..services.run_results import run_results, standings
+from ..services.run_results import run_metrics, run_results, standings
 from ..services.track_library import TrackLibrary
 from ..services.tracking_jobs import TrackingJobs
 
@@ -249,6 +249,13 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
     def results(key: str, run_id: str, response: Response, ws=current):
         response.headers['Cache-Control'] = 'private, no-store'
         return run_results(ws, key, run_id)
+
+    @app.get('/api/activities/{key}/runs/{run_id}/metrics')
+    def metrics(key: str, run_id: str, response: Response, ws=current,
+                source: str | None = Query(None, pattern='^(live|[a-f0-9]{24})$')):
+        """Stored lap and car metrics of one Run, for a recording and for a Live capture."""
+        response.headers['Cache-Control'] = 'private, no-store'
+        return run_metrics(ws, key, run_id, source=source, service=reports)
 
     @app.put('/api/activities/{key}/runs/{run_id}/results')
     def adopt_result(key: str, run_id: str, body: AdoptResult, ws=current):
