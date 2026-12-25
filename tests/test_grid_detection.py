@@ -158,6 +158,14 @@ class GridDetectionTests(unittest.TestCase):
         view, to_floor = camera(image)
         self.check(detect_grid(view), to_floor, 30)
 
+    def test_compression_blocks_are_not_tiles(self):
+        # A strongly compressed picture shows upright blocks that would set a scale of 50 cm for each.
+        for block, contrast in ((8, 6), (16, 12)):
+            with self.subTest(block=block):
+                shade = np.random.default_rng(3).normal(110, contrast, (240 // block, 320 // block))
+                image = np.kron(shade, np.ones((block, block))).clip(0, 255).astype(np.uint8)
+                self.assertIsNone(detect_grid(cv2.GaussianBlur(image, (0, 0), .5)))
+
     def test_no_grid_on_a_plain_floor_or_noise(self):
         self.assertIsNone(detect_grid(camera(floor(plain=True))[0]))
         noise = np.random.default_rng(1).integers(0, 255, (360, 480, 3), dtype=np.uint8)

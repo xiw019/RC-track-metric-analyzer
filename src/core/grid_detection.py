@@ -460,6 +460,12 @@ def _whole_tiles(gray, known, floor):
             usual = np.mean([(i + step[0], j + step[1]) in known for i, j in known])
             if tested[axis] >= 8 and share[axis] > max(.3, .6*usual):
                 # Seams between the lattice lines: the real tile is smaller.
+                steps = [math.dist(known[i + step[0], j + step[1]], p) for (i, j), p in known.items()
+                         if (i + step[0], j + step[1]) in known]
+                # Strong compression draws 8 pixel blocks, a perfect lattice at a false scale.
+                # A floor with tiles that small cannot be measured either.
+                if steps and np.median(steps) < 2 * 9:
+                    return {}
                 known = {((2*i, j) if axis == 0 else (i, 2*j)): p for (i, j), p in known.items()}
                 changed = True
         if not changed:
@@ -537,6 +543,24 @@ def _around(gray, matrix, floor):
     return known
 
 
+def _codec_blocks(known):
+    """True when the crossings are the corners of 8 or 16 pixel compression blocks.
+
+    Such a lattice is perfect but has a false scale. Its steps are upright and equal
+    everywhere, while perspective changes the steps across a floor.
+    """
+    sides = []
+    for di, dj in ((1, 0), (0, 1)):
+        steps = [np.subtract(known[i + di, j + dj], p) for (i, j), p in known.items() if (i + di, j + dj) in known]
+        if len(steps) < 6:
+            return False
+        low, step, high = np.percentile(steps, (10, 50, 90), axis=0)
+        if np.abs(step).min() > .5 or (high - low).max() > 1:
+            return False
+        sides.append(np.abs(step).max())
+    return min(sides) <= 17
+
+
 def _lattice(gray, quad, floor):
     seeds = np.float32([[0, 0], [1, 0], [1, 1], [0, 1]])
     matrix = cv2.getPerspectiveTransform(seeds, quad.astype(np.float32)).astype(np.float64)
@@ -559,7 +583,8 @@ def _lattice(gray, quad, floor):
     known = _prune(_grow(gray, known, floor))
     if len(known) < 12:
         return known
-    return _whole_tiles(gray, known, floor)
+    known = _whole_tiles(gray, known, floor)
+    return None if _codec_blocks(known) else known
 
 
 def _same(a, b):

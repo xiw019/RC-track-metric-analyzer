@@ -48,7 +48,20 @@ Every lap equals the export taken before R68 to the millisecond. The exceptions 
 
 Live starts after recognition and admission, so its distance is shorter. The test source repeats the last picture after the clip ends, which lowers the average speed. On IMG_0159 Live split the car into two Stints with one lap each, because the car was hidden. Their peaks were 26.2 and 26.6 km/h against 27.6 km/h in the recording.
 
-**Checks.** 779 Python tests passed with two skipped, 208 client tests passed, and the three Chrome fixtures passed. A physical camera, Windows, the packaged application and CUDA were not tested.
+**Two cars, R74.** The test clip is IMG_0170 with the same drive pasted 2.5 s apart in another colour, saved with strong compression. The Mac bundle analysed it.
+
+| Car | Seen | Laps in seconds | Peak speed |
+| --- | --- | --- | --- |
+| 1 | 100% | 5.560, 5.415, 5.438, 5.404, 5.470 | 29.3 km/h |
+| 2 | 88% | 5.557, 5.413, one incomplete, 5.462 | 29.4 km/h |
+
+Live timed the first car for four laps with a best of 5.41 s. It split the second car into two Stints, with one lap between them, after the pasted car was hidden.
+
+**False scale from compression, R74.** Before the fix the same clip gave a peak of 211 km/h. Recognition had taken the 8 pixel compression blocks for tiles. It now rejects a lattice whose steps are upright, equal and at most 17 pixels, and never halves a tile below 9 pixels. Six clips at five JPEG qualities and three frames, 90 pictures, kept every correct result. The two errors of more than four times the scale are gone. Four pictures at quality 25 to 50 still give a wrong scale, from 1.13 to 2.9 times. The original clips are not affected. Check the overhead view after importing a strongly compressed video.
+
+**Mac bundle.** `apps/macos/build_studio.py --app-only` built the application, and its own Python and FFmpeg repeated the six laps of IMG_0170 exactly. The window itself, the disk image and an upgrade were not tested, and nothing was installed.
+
+**Checks.** 780 Python tests passed with two skipped, 208 client tests passed, and the three Chrome fixtures passed on the Mac. The Windows and Linux workflows passed on GitHub for `90dcd2b`. A physical camera, the Windows package and CUDA were not tested.
 
 ## Workspace and import cleanup from 488ce18
 
