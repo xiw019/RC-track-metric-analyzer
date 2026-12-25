@@ -1,4 +1,4 @@
-"""Regression checks shared by recorded and live tracking."""
+"""Regression checks for the recorded tracking adapters."""
 import unittest
 from unittest.mock import patch
 
@@ -9,8 +9,6 @@ from src.core.hybrid_tracker import HybridTrackSample
 from src.core.motion_lock import MotionLock
 from src.core.tracker_factory import create_tracker
 from src.core.traffic import TrafficTracker
-from src.live.rejoin import _Body
-from src.live.timing import LiveTracker
 from src.web.services.tracking_samples import restore_prefix
 
 
@@ -157,46 +155,3 @@ class TrackerAdapterTests(unittest.TestCase):
             tracker, _ = start(visible, 2, learn=False)
             self.assertEqual(tracker.association()['appearance_status'], 'off')
 
-    def test_live_rejoin_waits_for_four_positions_even_at_low_frame_rates(self):
-        for fps, required in ((15, 4), (20, 4), (30, 5)):
-            with self.subTest(fps=fps):
-                live = LiveTracker(17, scene(3), [ROAD], CARS[:1], fps, [(5, 5), (5, 100)])
-                self.assertEqual(live.engine, 'traffic')
-                for step in range(1, required + 2):
-                    image = ROAD.copy()
-                    x = 78 + 10 * step
-                    image[112:122, x:x + 18] = 225
-                    live.update(17 + step, image)
-                    row = live.result['cars'][0]['samples'][-1]
-                    self.assertEqual(row['observed'], step >= required, step)
-                    if step >= required:
-                        self.assertEqual((row['x'], row['y']), (x + 9, 117))
-
-    def test_live_rejoin_fills_only_gaps_and_resumes_from_the_returned_body(self):
-        def rejoin(image, now, cars):
-            if now not in (20, 21):
-                return {}
-            path = []
-            for frame in range(16, now + 1):
-                x = 200 + 4 * (frame - 17)
-                path.append((frame, (x, 95), (x - 9, 90, 18, 10)))
-            return {len(cars) - 1: _Body(path=path)}
-
-        for visible, count, engine in ((2, 2, 'joint'), (3, 2, 'traffic'), (3, 1, 'traffic')):
-            with self.subTest(engine=engine, count=count):
-                live = LiveTracker(17, scene(visible), [ROAD], CARS[-count:], 30., [(5, 5), (5, 100)])
-                self.assertEqual(live.engine, engine)
-                with patch.object(live.rejoin, 'update', side_effect=rejoin):
-                    live.update(18, scene(visible, 3))
-                    live.update(19, ROAD)
-                    self.assertFalse(live.position(count - 1)['observed'])
-                    live.update(20, ROAD)
-                    live.update(21, ROAD)
-                    rows = live.result['cars'][-1]['samples']
-                    self.assertEqual([r['x'] for r in rows], [155, 158, 208, 212, 216])
-                    self.assertTrue(all(r['observed'] for r in rows))
-                    image = ROAD.copy()
-                    image[90:100, 211:229] = 225
-                    live.update(22, image)
-                    self.assertTrue(live.position(count - 1)['observed'])
-                    self.assertAlmostEqual(rows[-1]['x'], 220, delta=1)

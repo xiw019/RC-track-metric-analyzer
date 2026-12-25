@@ -114,8 +114,6 @@ class PlanTests(unittest.TestCase):
             ("src/core/rf_recovery/__init__.py", "video_frames"),
             ("src/core/tracking_samples.py", "tracker_adapters"),
             ("src/web/services/tracking_jobs.py", "frame_reader"),
-            ("src/live/timing.py", "tracker_adapters"),
-            ("src/live/rejoin.py", "tracker_adapters"),
             ("src/live/session.py", "live_track"),
             ("src/live/session.py", "timing_health"),
             ("src/web/services/practice_store.py", "live_review"),

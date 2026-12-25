@@ -41,6 +41,9 @@ class TimingHealthTests(unittest.TestCase):
         self.detect = self.enterContext(patch.object(Discovery, 'detect', return_value=[]))
 
     def open_camera(self, *, manual=False):
+        # A capture reserves its Run before the camera opens.
+        if not manual and not self.store.run:
+            self.store.begin_run('all')
         with patch.object(LiveSession, '_receive'):
             live = LiveSession(self.root / 'live', self.key, {}, device=CameraDevice('Test', 'fake'),
                                practice=None if manual else self.auto)
@@ -244,6 +247,8 @@ class TimingHealthTests(unittest.TestCase):
         saved = live.status()['timing_health']['saved_at']
         for at in range(6, 25):
             self.frame(at)
+        # A Run keeps one capture clock across connections. Continue it from the frames driven above.
+        live._elapsed = 25.1
         with patch.object(Measurements, 'apply', side_effect=OSError('write failed')):
             with self.assertRaises(CatalogueUnavailable):
                 live._arrived(0, 25.1, IMAGE)

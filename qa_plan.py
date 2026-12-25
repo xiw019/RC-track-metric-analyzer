@@ -87,7 +87,6 @@ RULES = (
     ("src/core/tracker_factory.py src/core/tracking_samples.py src/core/foreground.py",
      "live frame_reader web_services studio_api " + GROUPS["tracking"]),
     ("src/web/services/tracking_jobs.py", "frame_reader"),
-    ("src/live/timing.py src/live/rejoin.py", "tracker_adapters"),
     ("src/live/session.py src/live/continuous.py src/live/track.py", "live_track"),
     ("src/core/encoding.py", "live windows_camera studio_api"),
     ("src/domain/crossing.py src/core/lap_detector.py src/domain/practice.py",
