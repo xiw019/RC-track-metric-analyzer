@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import { createPortal } from "react-dom";
 import { useSaveDialog } from "../useSaveDialog";
+import EditorDialog from "./EditorDialog";
 import { usePointDrag } from "./usePointDrag";
 import { maskIssue, type DriveMaskData } from "./maskGeometry";
 import {
@@ -104,15 +104,15 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
     return [p.x / ppm + ox, p.y / ppm + oy];
   }
 
-  return createPortal(
-    <dialog
-      ref={dialog}
-      className="dm-modal"
-      aria-labelledby="dm-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) onClose();
-      }}
+  return (
+    <EditorDialog
+      dialog={dialog}
+      name="dm"
+      title={<><ScanLine size={19} /> Track limits</>}
+      note={<>Overhead · {(width / ppm).toFixed(1)} × {(height / ppm).toFixed(1)} m</>}
+      closeLabel="Close track limits"
+      busy={busy}
+      onClose={onClose}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === "Escape" && e.repeat) e.preventDefault();
@@ -126,22 +126,6 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
         }
       }}
     >
-      <header>
-        <h2 id="dm-title">
-          <ScanLine size={19} /> Track limits
-        </h2>
-        <small>
-          Overhead · {(width / ppm).toFixed(1)} × {(height / ppm).toFixed(1)} m
-        </small>
-        <button
-          type="button"
-          disabled={busy}
-          aria-label="Close track limits"
-          onClick={onClose}
-        >
-          <X size={18} />
-        </button>
-      </header>
       <div className="dm-tools">
         <span className="dm-mode" style={{ color: ink }}>
           {excluding ? <CircleOff size={16} /> : <Pentagon size={16} />}
@@ -338,7 +322,6 @@ export default function DriveMask({ view, value, onClose, onSave }: Props) {
           {excluding || !value?.outer?.length ? "Save limits" : "Remove limits"}
         </button>
       </footer>
-    </dialog>,
-    document.body,
+    </EditorDialog>
   );
 }

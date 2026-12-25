@@ -1,4 +1,3 @@
-import { createPortal } from "react-dom";
 import {
   ChevronRight,
   Grid3X3,
@@ -152,18 +151,15 @@ export default function AutoTiles({
       {edits &&
         proposal &&
         (dialog === "edit" && map ? (
-          createPortal(
-            <TileEditor
-              editor={editor}
-              video={video}
-              cal={proposal}
-              map={map}
-              locked={false}
-              onApply={onApply}
-              close={() => search.show("review")}
-            />,
-            document.body,
-          )
+          <TileEditor
+            editor={editor}
+            video={video}
+            cal={proposal}
+            map={map}
+            locked={false}
+            onApply={onApply}
+            close={() => search.show("review")}
+          />
         ) : (
           <GridInspector
             editor={editor}

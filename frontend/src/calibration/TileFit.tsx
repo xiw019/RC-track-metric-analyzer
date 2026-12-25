@@ -2,8 +2,8 @@ import { ReferenceFrame, useReferenceFrame, videoFrame } from "./ReferenceFrame"
 import ZoomControls from "./ZoomControls";
 import {type Tie,type Entry,checkRows,seedFromGrid,tileMap} from "./tileGeometry";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { createPortal } from "react-dom";
 import { useSaveDialog } from "../useSaveDialog";
+import EditorDialog from "./EditorDialog";
 import {
   Check,
   ChevronRight,
@@ -14,7 +14,6 @@ import {
   ScanSearch,
   Trash2,
   Undo2,
-  X,
 } from "lucide-react";
 import type { Cal, Video, GridInspection } from "../types";
 import type { EditorSource } from "../library/recording";
@@ -102,17 +101,14 @@ export default function TileFit({
         <ChevronRight size={15} />
       </button>
       {problem && <small role="alert">{problem}</small>}
-      {editing &&
-        map &&
-        createPortal(
-          <TileEditor
-            {...{ map, editor, video, onApply, locked, fromGrid }}
-            autoDetect={fromGrid || searchFromCorners}
-            cal={editing}
-            close={() => setEditing(null)}
-          />,
-          document.body,
-        )}
+      {editing && map && (
+        <TileEditor
+          {...{ map, editor, video, onApply, locked, fromGrid }}
+          autoDetect={fromGrid || searchFromCorners}
+          cal={editing}
+          close={() => setEditing(null)}
+        />
+      )}
     </>
   );
 }
@@ -279,51 +275,36 @@ export function TileEditor({
   }
 
   return (
-    <dialog
-      className="tf-modal"
-      ref={dialog}
-      aria-labelledby="tf-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!frozen) close();
-      }}
+    <EditorDialog
+      dialog={dialog}
+      name="tf"
+      title={<><Grid3X3 size={19} />50 cm tile calibration</>}
+      closeLabel="Close tile calibration"
+      busy={frozen}
+      onClose={close}
     >
-      <div className="tf-top">
-        {preview && (
-          <GridInspector
-            editor={editor}
-            data={preview}
-            video={video}
-            correction={{
-              cal: withMarks(cal, ties),
-              label: "Keep changes",
-              apply: (value) =>
-                change(
-                  value.tile_points!.map(([a, b, c, r]) => [
-                    a,
-                    b,
-                    String(c),
-                    String(r),
-                  ]),
-                  active,
-                ),
-            }}
-            onClose={() => setPreview(null)}
-          />
-        )}
-        <h2 id="tf-title">
-          <Grid3X3 size={19} />
-          50 cm tile calibration
-        </h2>
-        <button
-          type="button"
-          aria-label="Close tile calibration"
-          disabled={frozen}
-          onClick={close}
-        >
-          <X size={19} />
-        </button>
-      </div>
+      {preview && (
+        <GridInspector
+          editor={editor}
+          data={preview}
+          video={video}
+          correction={{
+            cal: withMarks(cal, ties),
+            label: "Keep changes",
+            apply: (value) =>
+              change(
+                value.tile_points!.map(([a, b, c, r]) => [
+                  a,
+                  b,
+                  String(c),
+                  String(r),
+                ]),
+                active,
+              ),
+          }}
+          onClose={() => setPreview(null)}
+        />
+      )}
       <div className="tf-layout">
         <section className="tf-media">
           <div className="tf-bar">
@@ -566,6 +547,6 @@ export function TileEditor({
           )}
         </button>
       </div>
-    </dialog>
+    </EditorDialog>
   );
 }

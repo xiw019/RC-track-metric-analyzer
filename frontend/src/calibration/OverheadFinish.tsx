@@ -1,8 +1,8 @@
 import { ReferenceFrame, useReferenceFrame } from "./ReferenceFrame";
 import ZoomControls from "./ZoomControls";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { createPortal } from "react-dom";
 import { useSaveDialog } from "../useSaveDialog";
+import EditorDialog from "./EditorDialog";
 import {
   Check,
   Flag,
@@ -11,7 +11,6 @@ import {
   Trash2,
   Undo2,
   Video,
-  X,
 } from "lucide-react";
 import { vehicleLabel } from "../VehicleOptions";
 import type { BirdProjection, Point, ResultCar } from "../types";
@@ -146,31 +145,21 @@ export default function OverheadFinish({
     start.current = null;
     setPreview(undefined);
   }
-  return createPortal(
-    <dialog
-      className="of-modal"
-      ref={dialog}
-      aria-labelledby="of-title"
+  return (
+    <EditorDialog
+      dialog={dialog}
+      name="of"
+      title={<><Flag size={17} /> Finish line</>}
+      note="Overhead view · All cars"
+      closeLabel="Close finish line"
+      busy={saving}
+      onClose={onClose}
       onCancel={(e) => {
         e.preventDefault();
         if (start.current) cancelStroke();
         else if (!saving) onClose();
       }}
     >
-      <header>
-        <h2 id="of-title">
-          <Flag size={17} /> Finish line
-        </h2>
-        <small>Overhead view · All cars</small>
-        <button
-          type="button"
-          aria-label="Close finish line"
-          disabled={saving}
-          onClick={onClose}
-        >
-          <X size={18} />
-        </button>
-      </header>
       <div className="of-toolbar">
         <button
           type="button"
@@ -319,7 +308,6 @@ export default function OverheadFinish({
               : "Save finish line"}
         </button>
       </footer>
-    </dialog>,
-    document.body,
+    </EditorDialog>
   );
 }

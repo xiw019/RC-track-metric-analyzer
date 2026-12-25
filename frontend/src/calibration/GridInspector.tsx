@@ -1,13 +1,12 @@
 import { ReferenceFrame, useReferenceFrame, videoFrame } from "./ReferenceFrame";
 import ZoomControls from "./ZoomControls";
 import { useState } from "react";
-import { createPortal } from "react-dom";
 import { useSaveDialog } from "../useSaveDialog";
+import EditorDialog from "./EditorDialog";
 import {
   ChevronLeft,
   ChevronRight,
   Grid3X3,
-  X,
 } from "lucide-react";
 import type { EditorSource } from "../library/recording";
 import type { Cal, GridInspection, Video } from "../types";
@@ -102,37 +101,19 @@ export default function GridInspector({
       {label}
     </button>
   );
-  return createPortal(
-    <dialog
-      className="gi-modal"
-      ref={dialog}
-      aria-labelledby="gi-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        // A preview lives inside TileEditor even when rendered through a portal.
-        e.stopPropagation();
-        if (!saving) onClose();
-      }}
+  return (
+    <EditorDialog
+      dialog={dialog}
+      name="gi"
+      title={<><Grid3X3 size={18} /> {proposal ? "Review detected tiles" : "Calibration inspection"}</>}
+      note={<>Reference frame {data.reference} · 50 cm tiles</>}
+      closeLabel="Close calibration inspection"
+      busy={saving}
+      onClose={onClose}
       onClick={(e) => {
         if (!saving && e.target === e.currentTarget) onClose();
       }}
     >
-      <header className="gi-header">
-        <h2 id="gi-title">
-          <Grid3X3 size={18} />{" "}
-          {proposal ? "Review detected tiles" : "Calibration inspection"}
-        </h2>
-        <small>Reference frame {data.reference} · 50 cm tiles</small>
-        <button
-          type="button"
-          aria-label="Close calibration inspection"
-          disabled={saving}
-          title="Close (Esc)"
-          onClick={onClose}
-        >
-          <X size={19} />
-        </button>
-      </header>
       <div className="gi-layout">
         <section className="gi-media" aria-label="Calibration overlay">
           <div className="gi-tools">
@@ -431,7 +412,6 @@ export default function GridInspector({
           </div>
         </footer>
       )}
-    </dialog>,
-    document.body,
+    </EditorDialog>
   );
 }
