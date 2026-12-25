@@ -720,6 +720,44 @@ td:first-child {
 #tools button {
   padding-inline: 9px;
 }
+#tools details {
+  position: relative;
+  height: 100%;
+}
+#tools summary {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding-inline: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+#tools summary::-webkit-details-marker {
+  display: none;
+}
+#tools details > div {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 5;
+  display: grid;
+  min-width: 190px;
+  padding: 4px;
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+}
+#tools details button {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  height: 34px;
+  border: 0;
+  white-space: nowrap;
+}
 #tools [data-language] {
   padding-inline: 12px;
   color: var(--text);

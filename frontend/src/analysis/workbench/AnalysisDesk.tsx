@@ -10,7 +10,7 @@ import styles from "./desk.css?inline";
 import { replayHistory } from "./history";
 import { createReport, type DeskInput, type Report } from "./report";
 import type { AnalysisChoice } from "../../activity/model";
-import ReportView from "./ReportView";
+import ReportView, { type ExportKind } from "./ReportView";
 
 const historyFor = replayHistory();
 
@@ -18,6 +18,7 @@ type Props = Omit<DeskInput, "display" | "onRunData"> & {
   library: AnalysisChoice[];
   historyKey: string;
   blocked: boolean;
+  exportRun?: (kind: ExportKind) => void;
 };
 
 // A failed report must leave the Session and the editor draft reachable.
@@ -164,7 +165,7 @@ function ReportHost(props: Props) {
           createPortal(
             <>
               <style>{styles}</style>
-              {desk && <ReportView desk={desk} library={library} />}
+              {desk && <ReportView desk={desk} library={library} exportRun={props.exportRun} />}
             </>,
             root,
           )}

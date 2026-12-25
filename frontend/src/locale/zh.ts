@@ -832,6 +832,7 @@ export const zh: Readonly<Record<string, string>> = {
   "Review ReID match": "检查 ReID 匹配",
   "View gap": "查看缺口",
   "Before gap": "缺口前",
+  "Saved tracking": "已保存的追踪",
   "Track again": "重新追踪",
   "Reselect car": "重新选车",
   Overview: "概览",

@@ -489,8 +489,7 @@ export default function RacePlayer({
                   ))}
                 </g>
               )}
-              {review &&
-                layers.boxes &&
+              {(review ? layers.boxes : mode === "select" && frame !== range?.start) &&
                 result?.cars.map((car) => {
                   const row = sampleAtFrame(car.samples, frame);
                   if (!row || (row.state === "lost" && !row.recovery))

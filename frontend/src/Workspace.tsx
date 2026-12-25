@@ -83,6 +83,10 @@ import { requestConflict, setupChanged, tracksChanged, tracksVersion } from "./l
 import CalibrationPanel from "./calibration/CalibrationPanel";
 const ReviewDetails = lazy(() => import("./replay/ReviewDetails"));
 import { AnalysisDesk } from "./editorViews";
+import type { ExportKind } from "./analysis/workbench/ReportView";
+import TrackingRepair from "./analysis/TrackingRepair";
+import { saveCsv, saveFile } from "./replay/download";
+import { lapTable } from "./replay/records";
 const confirmAction = (message: string) => window.confirm(tr(message));
 
 type EditorDialog =
@@ -228,9 +232,16 @@ export default function Workspace({
     if (boxTool && (mode !== "select" || playing || locked || frame !== boxTool.frame))
       cancelBox();
   }, [boxTool, mode, frame, playing, locked]);
-  function openName() {
+  function openName(car = focus) {
     setPlaying(false);
-    if (focus) setDialog({ kind: "name", car: focus });
+    if (car) setDialog({ kind: "name", car });
+  }
+  function exportRun(kind: ExportKind) {
+    if (!result) return;
+    if (kind === "laps") return saveCsv("laps", lapTable(result.cars, v.fps));
+    void task(async () => {
+      saveFile(await source.download(result, kind), kind === "json" ? "session.json" : "trajectory.csv");
+    });
   }
   async function saveName(car: Car, name: string) {
     await renameResult(car.id, name);
@@ -592,6 +603,7 @@ export default function Workspace({
           onActivities={showActivities}
           choose={leaveEditor}
           exit={leaveReport}
+          exportRun={result ? exportRun : undefined}
         />
         <Suspense fallback={null}>{finishDialog}</Suspense>
       </Suspense>
@@ -646,7 +658,7 @@ export default function Workspace({
           car={focus}
           result={result}
           onCar={focusCar}
-          rename={openName}
+          rename={() => openName()}
           records={records}
           recover={() => startJob("recover")}
           retry={() => startJob("retry")}
@@ -680,6 +692,15 @@ export default function Workspace({
             seek(result.start_frame);
           } : undefined}
           mapTrack={calibrated ? undefined : () => switchMode("scale")}
+          repair={result && (
+            <TrackingRepair
+              {...{ result, frame, seek, locked, controls, savedEnd, reselect }}
+              fps={v.fps}
+              rename={openName}
+              retry={() => startJob("retry")}
+              recover={() => startJob("recover")}
+            />
+          )}
         />
       );
     return (

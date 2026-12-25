@@ -421,9 +421,18 @@ function Comparison({ desk }: Props) {
   </main>;
 }
 
-export default function ReportView({ desk, library }: Props & { library: AnalysisChoice[] }) {
+export type ExportKind = "laps" | "csv" | "json";
+
+export default function ReportView({ desk, library, exportRun }: Props & {
+  library: AnalysisChoice[];
+  exportRun?: (kind: ExportKind) => void;
+}) {
   const { data, page } = desk.state;
   const second = data.basic ? 2 : 3;
+  const save = (kind: ExportKind) => () => {
+    desk.halt();
+    exportRun?.(kind);
+  };
   return <div id="app">
     <header>
       <div className="brand"><i />RC TRACK STUDIO</div>
@@ -436,6 +445,18 @@ export default function ReportView({ desk, library }: Props & { library: Analysi
       <div className="sp" />
       <nav className="secondary" id="tools">
         <button onClick={desk.runData}>Run data</button>
+        {exportRun && <details onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+        }}>
+          <summary>Export</summary>
+          <div onClick={(e) => { e.currentTarget.parentElement!.removeAttribute("open"); }}>
+            <button disabled={!data.cars.some((car) => car.laps.length)} onClick={save("laps")}>
+              Lap times <small>CSV</small>
+            </button>
+            <button onClick={save("csv")}>Frame data <small>CSV</small></button>
+            <button onClick={save("json")}>Full analysis <small>JSON</small></button>
+          </div>
+        </details>}
         <button onClick={() => desk.leave("scale")}>Track setup</button>
         <button onClick={() => desk.leave("select")}>Tracking</button>
         <button onClick={() => desk.leave("review")}>All tools</button>
