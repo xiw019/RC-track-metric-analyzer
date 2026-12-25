@@ -29,13 +29,13 @@ Measured on 25 December 2026 on a Mac with the CPU engine, from upload to stored
 | Clip | Length | Recognition | Tracking | Seen | Laps in seconds |
 | --- | --- | --- | --- | --- | --- |
 | IMG_0159 | 30.0 s | 2.5 s | 7.1 s | 99% | 5.364, 5.059, 5.329, 5.256 |
-| IMG_0164 | 38.4 s | 3.0 s | 80.8 s | 76% | Two spans without a time |
+| IMG_0164 | 38.4 s | 2.8 s | 25.0 s | 100% | 5.402, 5.306, 5.340, 5.417, 5.164 |
 | IMG_0170 | 44.2 s | 3.3 s | 26.0 s | 100% | 5.558, 5.416, 5.439, 5.408, 5.466, 5.344 |
 | IMG_0173 | 48.3 s | 5.1 s | 29.4 s | 100% | 5.191, 5.293, 5.308, 5.560, 5.311, 5.231, 5.261 |
 | IMG_0174 | 39.4 s | 2.6 s | 26.2 s | 100% | 5.373, 5.251, 5.335, 5.305, 6.490 |
 | IMG_0175 | 58.1 s | 4.1 s | 45.2 s | 100% | 5.322, 5.199, 5.318, 5.227, 5.081, 5.299, 5.497, 5.288, 5.173 |
 
-Every lap equals the export taken before R68 to the millisecond. The exceptions are the two spans of IMG_0164, 10.641 s and 15.977 s. The car was lost in both, so R68 removed their times.
+Every lap equals the export taken before R68 to the millisecond. The exception is IMG_0164. Its old export had two false laps of 10.641 s and 15.977 s, because the automatic limits left out the far straight. R76 includes the straight, and the car is seen for the whole clip. No independent timing exists for these five laps.
 
 **Live motion, R73.** The same clips ran through the Live receiver, detector, clock and writer in place of a camera. Both columns come from the stored metrics.
 
@@ -46,7 +46,17 @@ Every lap equals the export taken before R68 to the millisecond. The exceptions 
 | Average speed | 14.31 km/h | 13.33 km/h |
 | Distance | 176.1 m | 170.4 m |
 
-Live starts after recognition and admission, so its distance is shorter. The test source repeats the last picture after the clip ends, which lowers the average speed. On IMG_0159 Live split the car into two Stints with one lap each, because the car was hidden. Their peaks were 26.2 and 26.6 km/h against 27.6 km/h in the recording.
+Live starts after recognition and admission, so its distance is shorter. The test source repeats the last picture after the clip ends, which lowers the average speed. On IMG_0159 the car is hidden for 0.4 s. Before R77 Live split it into two Stints with one lap each. It now keeps one Stint with three laps, a best of 5.07 s and a peak of 27.8 km/h against 27.6 km/h in the recording. IMG_0164 gives five laps in Live, with a best of 5.16 s.
+
+**Short losses in Live, R77.** The check replayed the detections of the six clips through the Live identity engine and removed them for 0.1 to 1.8 s. The same car then continued, or a car with the same paint appeared 1 to 4 s further along the lap.
+
+| Rule | Same car keeps its Stint | Same paint elsewhere wrongly joined |
+| --- | --- | --- |
+| Before R77 | 73 of 168 | 131 of 672 |
+| Route only, rejected | 168 of 168 | 613 of 672 |
+| Route and time on the lap before | 167 of 168 | 160 of 672 |
+
+The Activity browser fixture found the fault of the route only rule. Its video jumps by more than half a lap when it repeats, and the rule accepted the jump.
 
 **Two cars, R74.** The test clip is IMG_0170 with the same drive pasted 2.5 s apart in another colour, saved with strong compression. The Mac bundle analysed it.
 

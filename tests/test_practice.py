@@ -78,6 +78,33 @@ class PracticeTests(unittest.TestCase):
         self.assertAlmostEqual(car['summary']['distance'], 1.2 * np.pi * (last - first), delta=.1)
         self.assertIsNone(car['summary']['peak_g'])
 
+    def test_a_lone_car_hidden_for_a_moment_keeps_its_stint(self):
+        # In 1.2 s the car covers a fifth of the 6 s lap, beyond the search radius at its last position.
+        def drive(change=False, ahead=0.):
+            engine = Practice(self.store, [(640, 0), (640, 300)])
+            for i in range(780):
+                if 480 <= i < 516:
+                    engine.step(i / 30, [])
+                    continue
+                angle = np.pi / 3 * (i / 30 + (ahead if i >= 516 else 0))
+                blue = change and i >= 516
+                palette = (0., 0., 0., .8, 0., 0., 0., 0., 0., .2, 0.) if blue else (.8,) + (0.,) * 8 + (.2, 0.)
+                chroma = (-.4, .4) if blue else (.4, -.1)
+                board = engine.step(i / 30, [Observation(
+                    (630 + 180 * np.sin(angle), 350 - 180 * np.cos(angle), 20, 20), palette, chroma)])
+            engine.close('stopped')
+            return board
+        drive()
+        row, = read_history(self.store)
+        self.assertEqual([track['method'] for track in row['tracks']], ['new', 'resume'])
+        # The lap in which the car was hidden has no time.
+        self.assertTrue(all(abs(lap['duration'] - 6) < .05 for lap in row['laps']))
+        drive(change=True)
+        self.assertEqual(len(read_history(self.store)), 3)
+        # The same paint half a lap further on is another car.
+        drive(ahead=3.)
+        self.assertEqual(len(read_history(self.store)), 5)
+
     def test_manual_view_supports_paths_without_inventing_speed(self):
         data = lap_trace([(1, 90, 20), (1.1, 96, 23)], 1,
                          dict(id='manual', width=1280, height=720, area=[], finish=[]))

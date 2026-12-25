@@ -321,6 +321,15 @@ def follows_route(previous: Track, incoming: Track, *, geometry_only=False) -> b
     return False
 
 
+def _on_schedule(previous: Track, incoming: Track) -> bool:
+    """On the lap before, the hidden stretch took about as long. A similar car elsewhere does not fit."""
+    gap = incoming.first - previous.seen
+    left, back = ([at for at, obs in previous.trail if near_route(obs, end)]
+                  for end in (previous.observation, incoming.initial))
+    return any(abs(there - here - gap) <= .15 + .25 * gap
+               for here in left if here < previous.seen - REJOIN for there in back)
+
+
 def distinctive_body(previous: Track, incoming: Track) -> bool:
     """Require recurring coloured features across views before searching a pack."""
     old, strength = previous.pigment
@@ -373,7 +382,8 @@ def possible_return(previous: Track, incoming: Track, *, crowded: bool,
         return False
     if incoming.confirmed and not previous.uncertain:
         # A lone car can cross much of the course while it is briefly hidden.
-        if (not crowded or gap > REJOIN and distinctive_body(previous, incoming)) and follows_route(previous, incoming):
+        if ((distinctive_body(previous, incoming) or not crowded) if gap > REJOIN
+                else not crowded and _on_schedule(previous, incoming)) and follows_route(previous, incoming):
             return True
         if crowded and gap > REJOIN and supports_return(previous, incoming, field_tracks):
             return True
