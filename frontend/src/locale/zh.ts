@@ -140,10 +140,10 @@ export const zh: Readonly<Record<string, string>> = {
     "轮廓必须覆盖所有车道，可在「赛道边界」中修改。",
   "Track lost or changed. Timing stopped.": "赛道丢失或已变化，计时已停止。",
   "Grid found. Mark the track area in the camera picture.": "已识别网格，请在相机画面上标记赛道范围。",
-  "Check the outline, then find cars. A start line is chosen automatically unless you mark one.":
+  "Check the outline, then find cars. A finish line is chosen automatically unless you mark one.":
     "请检查赛道轮廓，然后点击「自动找车」。如未标记终点线，将自动选择一条。",
-  "Choosing a start line…": "正在选择终点线…",
-  "Start line chosen automatically.": "已自动选择终点线。",
+  "Choosing a finish line…": "正在选择终点线…",
+  "Finish line chosen automatically.": "已自动选择终点线。",
   "Check the marks, then find cars.": "请确认赛道范围和终点线，然后点击「自动找车」。",
   "Click a car to start timing it.": "点击要计时的车辆，未选车辆不会计时。",
   "Timing selected cars only.": "仅为已点选的车辆计时。",
@@ -1241,7 +1241,7 @@ export const zh: Readonly<Record<string, string>> = {
     "车辆丢失超过 0.4 秒，可能已在未被看到时过线。",
   "Gap to the reference lap": "与参考圈的差距",
   "Gap to the fastest lap": "与最快圈的差距",
-  "Start line chosen automatically at the entry of the longest straight.": "已自动选择终点线：最长直道的入口。",
+  "Finish line chosen automatically at the entry of the longest straight.": "已自动选择终点线：最长直道的入口。",
   "Use automatic line": "使用自动终点线",
   "Studio will choose the line at the entry of the longest straight.": "系统将自动选择终点线：最长直道的入口。",
   "Finish line cleared. Studio chooses the line.": "已清除终点线，将由系统自动选择。",

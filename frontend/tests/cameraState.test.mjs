@@ -55,11 +55,11 @@ test("explicit modes take precedence over automatic guidance and a saved map", (
   );
 });
 
-test("timing without a drawn line says how the start line is found", () => {
+test("timing without a drawn line says how the finish line is found", () => {
   const all = { ...live, automatic: true, run_id: "one", scope: "all", tracking: true };
-  assert.equal(cameraHint(all), "Choosing a start line…");
+  assert.equal(cameraHint(all), "Choosing a finish line…");
   const chosen = { ...all, finish: [[1, 2], [3, 4]], finish_default: true };
-  assert.equal(cameraHint(chosen), "Start line chosen automatically.");
+  assert.equal(cameraHint(chosen), "Finish line chosen automatically.");
   assert.equal(linePending(chosen), true);
   // The driver's own line needs no message and stays locked while timing runs.
   const drawn = { ...chosen, finish_default: false };

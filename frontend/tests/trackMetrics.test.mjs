@@ -95,12 +95,19 @@ test("The gap follows the reference lap of the driver, else the fastest lap", ()
 
 test("The panel names an automatic line and offers the editor only where one exists", () => {
   const chosen = { ...recorded, finish: { placed: true, default: true } };
-  const note = /Start line chosen automatically at the entry of the longest straight\./;
+  const note = /Finish line chosen automatically at the entry of the longest straight\./;
   assert.match(html(chosen, { placeLine() {} }), note);
   assert.match(html(chosen, { placeLine() {} }), /Place the line/);
   assert.doesNotMatch(html(chosen), /Place the line/);
   assert.doesNotMatch(html(recorded, { placeLine() {} }), /chosen automatically|Place the line/);
   assert.match(html({ ...recorded, finish: { placed: false, default: false } }), /No finish line is set/);
+});
+
+test("A Run that is still timed says that its line is being chosen, as the camera panel does", () => {
+  const waiting = { ...finishedLive, open: true, finish: { placed: false, default: false } };
+  assert.match(html(waiting), /Choosing a finish line…/);
+  assert.doesNotMatch(html(waiting), /No finish line is set/);
+  assert.match(html({ ...waiting, open: false }), /No finish line is set/);
 });
 
 test("Tracks and Stints of one vehicle share a row, and each lap keeps its own address", () => {

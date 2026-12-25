@@ -1218,7 +1218,7 @@ try {
   await expectMovingPreview();
   await markOval(false);
   await home.locator(".runSummary tbody tr").first().waitFor();
-  await home.getByText("Start line chosen automatically.", { exact: true }).waitFor();
+  await home.getByText("Finish line chosen automatically.", { exact: true }).waitFor();
   assert.ok(await button("Finish line").isEnabled());
   const all = await read("live");
   assert.equal(all.scope, "all");

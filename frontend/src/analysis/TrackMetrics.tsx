@@ -9,7 +9,7 @@ export type Clock = { subscribe: (listener: () => void) => () => void; read: () 
 type Color = (car: string) => string | undefined;
 
 type Props = {
-  metrics: Pick<Metrics, "finish" | "lap_length">;
+  metrics: Pick<Metrics, "finish" | "lap_length" | "open">;
   /** The rows of vehicleRows(metrics). */
   rows: Row[];
   unit: SpeedUnit;
@@ -150,13 +150,13 @@ function Readings({ rows, unit, now, color }: Pick<Props, "rows" | "unit" | "now
 }
 
 /** Every measured value of a Run. A recording and a Live capture show the same columns. */
-export default memo(function TrackMetrics({ metrics: { finish, lap_length }, rows, unit, now, color, active, openCar,
+export default memo(function TrackMetrics({ metrics: { finish, lap_length, open }, rows, unit, now, color, active, openCar,
   placeLine, ...laps }: Props) {
   return <section className="trackMetrics" aria-label="Track metrics">
     <h2>Track metrics</h2>
     {(finish.default || !finish.placed) && <p className="metricNote" role="status">
-      <span>{finish.default ? "Start line chosen automatically at the entry of the longest straight."
-        : "No finish line is set. Lap times are unavailable."}</span>
+      <span>{finish.default ? "Finish line chosen automatically at the entry of the longest straight."
+        : open ? "Choosing a finish line…" : "No finish line is set. Lap times are unavailable."}</span>
       {placeLine && <button onClick={placeLine}>Place the line</button>}
     </p>}
     <Cars rows={rows} unit={unit} length={lap_length} color={color} active={active} openCar={openCar} />
