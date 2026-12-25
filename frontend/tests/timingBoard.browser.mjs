@@ -73,7 +73,7 @@ export async function checkTimingBoard({
   await page.keyboard.press("Escape");
   await settings.waitFor({ state: "hidden" });
   await board.waitFor();
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("简体中文", page).click();
   await card.getByText("车辆身份待确认").waitFor();
   await identifying.getByText("正在确认车辆身份").waitFor();

@@ -146,25 +146,3 @@
 .of-modal footer button.cta {
   padding: 10px 16px;
 }
-@media (max-width: 610px) {
-  .of-modal header small {
-    display: none;
-  }
-  .of-modal header,
-  .of-modal footer,
-  .of-hint,
-  .of-toolbar {
-    padding: 8px;
-  }
-  .of-modal button:not(.of-end) {
-    font-size: 12px;
-    padding: 7px;
-    gap: 4px;
-  }
-  .of-toolbar button span {
-    max-width: 88px;
-  }
-  .of-modal footer button.cta {
-    flex: auto;
-  }
-}

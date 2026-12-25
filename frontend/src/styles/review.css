@@ -8,37 +8,7 @@
 .actions button {
   padding-inline: 6px;
 }
-@media (max-width: 435px) {
-  .mast-inner {
-    gap: 6px;
-  }
-  .import {
-    padding-inline: 9px;
-  }
-  .brand b {
-    font-size: 14px;
-  }
-  .brand svg {
-    width: 24px;
-  }
-  .brand {
-    gap: 5px;
-  }
-  .steps > div {
-    font-size: 11px;
-  }
-}
-@media (max-width: 360px) {
-  .import span {
-    display: none;
-  }
-  .actions button {
-    font-size: 12px;
-  }
-  .steps > div {
-    flex-direction: column;
-  }
-}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

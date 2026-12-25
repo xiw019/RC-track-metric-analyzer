@@ -109,7 +109,7 @@ export async function checkTimingFailure({
       await button("Lap Analysis").click();
       await home.locator(".runLaps section button").first().waitFor();
     }
-    await page.setViewportSize({ width: 360, height: 800 });
+    await page.setViewportSize({ width: 720, height: 800 });
     await button("简体中文", page).click();
     const alert = home
       .getByRole("alert")
@@ -155,7 +155,7 @@ export async function checkTimingFailure({
   }, { times: 1 });
   await button("Live run").click();
   await button("Stop and save run").click();
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   const recovery = home.getByRole("alert").filter({ hasText: folder });
   await recovery.waitFor();
   assert.ok(await recovery.evaluate((el) => el.scrollWidth <= el.clientWidth));

@@ -81,72 +81,8 @@
     display: none;
   }
 }
-@media (max-width: 700px) {
-  :root {
-    --edge: 14px;
-  }
-  .mast-inner {
-    height: auto;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 11px 0 7px;
-  }
-  .command {
-    gap: 5px;
-    min-height: 65px;
-  }
-  .command nav {
-    gap: 2px;
-  }
-  .command nav button {
-    padding: 0 11px;
-    gap: 5px;
-    font-size: 12px;
-  }
-  .pane {
-    padding: 17px;
-  }
-  .banner {
-    flex-wrap: wrap;
-  }
-  .brand b {
-    font-size: 16px;
-  }
-  .mast-inner .icon-btn {
-    width: 27px;
-  }
-  .command nav button svg {
-    width: 15px;
-  }
-}
-@media (max-width: 475px) {
-  .command nav {
-    flex: 1;
-  }
-  .command nav button {
-    padding-inline: 6px;
-    flex: 1;
-  }
-  .command .push {
-    display: none;
-  }
-  .command nav button svg {
-    display: none;
-  }
-}
-@media (max-width: 355px) {
-  .brand b {
-    font-size: 14px;
-  }
-  .brand svg {
-    width: 24px;
-  }
-  .command nav button {
-    font-size: 11px;
-    padding-inline: 4px;
-  }
-}
-@media (min-width: 701px) and (max-width: 1090px) {
+
+@media (max-width: 1090px) {
   .command nav button {
     padding-inline: 11px;
   }
@@ -155,20 +91,5 @@
   }
   .command .format {
     display: none;
-  }
-}
-@media (max-width: 610px) {
-  .command nav button {
-    padding-inline: 7px;
-    white-space: nowrap;
-  }
-  .command nav button svg {
-    display: none;
-  }
-}
-@media (max-width: 380px) {
-  .command nav button {
-    padding-inline: 4px;
-    font-size: 11px;
   }
 }

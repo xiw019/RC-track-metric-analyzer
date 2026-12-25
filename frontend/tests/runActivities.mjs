@@ -350,12 +350,8 @@ try {
   await home.getByText("Manual alignment saved", { exact: true }).waitFor();
   await button("简体中文", page).click();
   await home.getByText("独立检验误差", { exact: true }).waitFor();
-  for (const width of [390, 768, 1366]) {
+  for (const width of [720, 768, 1366]) {
     await page.setViewportSize({ width, height: 768 });
-    // Wait for the compact Session rail to replace the desktop list (and back).
-    await home.locator(".sessionRail > select").waitFor({
-      state: width <= 680 ? "visible" : "detached",
-    });
     assert.equal(await views.count(), 2);
     for (const view of await views.all()) {
       const box = await view.boundingBox();
@@ -437,7 +433,7 @@ try {
   await button("简体中文", page).click();
   const back = button("返回出车记录", page);
   await back.waitFor();
-  for (const width of [1366, 540, 390]) {
+  for (const width of [1366, 1080, 720]) {
     await page.setViewportSize({ width, height: 768 });
     const box = await back.boundingBox();
     assert.ok(
@@ -479,14 +475,12 @@ try {
   assert.equal(await home.locator(".actRun").count(), 2);
   await button("简体中文", page).click();
   await button("新建出车").waitFor();
-  for (const width of [1080, 1366, 1440, 2560, 390]) {
+  for (const width of [1080, 1366, 1440, 2560, 720]) {
     await page.setViewportSize({ width, height: 800 });
     assert.ok(
       await page.evaluate(() => document.body.scrollWidth <= innerWidth),
     );
   }
-  await select("选择场次").selectOption({ index: 0 });
-  await heading("Race").waitFor();
   await page.setViewportSize({ width: 1366, height: 768 });
   await home.locator(".actPick").filter({ hasText: "Race" }).click();
   await heading("Race").waitFor();
@@ -878,7 +872,7 @@ try {
   assert.deepEqual((await read(activityPath)).runs, beforeTrash.runs);
 
   await button("简体中文", page).click();
-  await page.setViewportSize({ width: 390, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("删除出车", run("Run 2")).click();
   await dialog.getByText("删除这次出车？", { exact: true }).waitFor();
   await button("移到回收站", dialog).click();

@@ -134,7 +134,7 @@ try {
   await laps.nth(1).click();
   await dialog.getByText(/Only part of this lap/).waitFor();
   await button("Close", dialog).click();
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("简体中文").click();
   await home.getByText("场次看板", { exact: true }).waitFor();
   await laps.nth(2).press("Enter");

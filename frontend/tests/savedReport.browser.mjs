@@ -75,7 +75,7 @@ export async function checkSavedReport(page, origin) {
 
   // The source is still tracked, but its sibling has no saved measurements.
   run.sources.unshift({ ...link, id: link.asset_id, tracked: false });
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await page.reload();
   assert.ok(await page.locator(`[data-link-id="${link.asset_id}"]`).isDisabled());
   await page.route(url, async (route) => {

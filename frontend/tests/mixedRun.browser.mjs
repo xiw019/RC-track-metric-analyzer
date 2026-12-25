@@ -8,7 +8,7 @@ const browser = await chromium.launch({ channel: "chrome" });
 const errors = [];
 try {
   const a = await browser.newPage({ viewport: { width: 1366, height: 768 } });
-  const b = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  const b = await browser.newPage({ viewport: { width: 720, height: 800 } });
   const sessions = await (await a.request.get(origin + "/api/activities")).json();
   await checkRunReplay(browser, origin, sessions);
   const owner = sessions.find((s) => s.name === "Morning");
@@ -50,8 +50,7 @@ try {
     page.setDefaultTimeout(10000);
     page.on("pageerror", (err) => errors.push(err.message));
     await page.goto(origin);
-    if (page === b) await page.getByLabel("Choose a session").selectOption(owner.id);
-    else await page.locator(".sessionRail .actPick").filter({ hasText: "Morning" }).click();
+    await page.locator(".sessionRail .actPick").filter({ hasText: "Morning" }).click();
     await button(page, "Open run").click();
     await rows(page).nth(1).waitFor();
     assert.equal(await picker(page).inputValue(), "live");

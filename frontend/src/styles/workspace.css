@@ -65,11 +65,7 @@
 .report-refresh button {
   margin-left: 0;
 }
-@media (max-width: 420px) {
-  .report-refresh button {
-    flex: 1 1 100%;
-  }
-}
+
 .shell > .banner:first-child {
   margin: 18px 0 0;
 }
@@ -156,11 +152,7 @@
     display: none;
   }
 }
-@media (max-width: 540px) {
-  .fit-indicator:not(.track-limits-toggle) {
-    display: none;
-  }
-}
+
 .tile-size {
   margin-top: -7px;
   color: var(--muted);

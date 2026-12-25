@@ -27,7 +27,6 @@ export const zh: Readonly<Record<string, string>> = {
   "One practice or race day is a session. Add a run each time you drive. You can link recordings later.": "把当天的练习或比赛建成一个场次。每次上场都可以单独记录，录像可以稍后关联。",
   "Find a session or track": "查找场次或赛道",
   "No matching sessions": "没有匹配的场次",
-  "Choose a session": "选择场次",
   Sources: "关联素材",
   "Report ready": "报告就绪",
   "Setup needed": "待设置",

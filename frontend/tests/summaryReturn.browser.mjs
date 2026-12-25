@@ -39,10 +39,10 @@ export async function checkSummaryReturn(page, origin) {
   for (const [width, height, action, readOnly] of [
     [1366, 768, "stay"],
     [1366, 768, "move"],
-    [360, 800, "stay"],
-    [360, 800, "scroll"],
-    [360, 800, "stay", true],
-    [360, 800, "scroll", true],
+    [720, 800, "stay"],
+    [720, 800, "scroll"],
+    [720, 800, "stay", true],
+    [720, 800, "scroll", true],
   ]) {
     await page.setViewportSize({ width, height });
     const ready = readOnly && (await hold(origin + "/api/events"));

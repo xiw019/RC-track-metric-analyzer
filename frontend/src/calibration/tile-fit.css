@@ -185,15 +185,7 @@
 .tf-modal .tf-footer > :first-child {
   margin-right: auto;
 }
-@media (max-width: 480px) {
-  .tf-modal .tf-footer {
-    gap: 4px;
-    font-size: 12px;
-  }
-  .tf-modal .tf-footer button {
-    padding-inline: 7px;
-  }
-}
+
 .tf-heading small {
   font: 12px var(--mono);
 }
@@ -276,44 +268,5 @@
   }
   .tf-media {
     max-height: calc(52svh + 48px);
-  }
-}
-@media (max-width: 580px) {
-  .tf-modal {
-    width: 97vw;
-  }
-  .tf-edit {
-    display: flex;
-    align-items: stretch;
-    padding: 14px;
-  }
-  .tf-modal > header,
-  .tf-footer {
-    padding: 10px 12px;
-  }
-  .tf-bar {
-    padding-inline: 3px;
-    gap: 2px;
-  }
-  .tf-bar small {
-    font-size: 11px;
-  }
-  .tf-modal .tf-bar button:not(.cta, .tf-dot) {
-    padding-inline: 7px;
-  }
-  .tf-modal > header h2 {
-    font-size: 15px;
-  }
-  .tf-point {
-    grid-template-columns: 1fr 1fr;
-    align-items: end;
-  }
-  .tf-point > p,
-  .tf-point > .tf-tools:last-child,
-  .tf-point > small {
-    grid-column: 1/-1;
-  }
-  .tf-point select {
-    font-size: 12px;
   }
 }

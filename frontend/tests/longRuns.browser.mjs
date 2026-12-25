@@ -26,7 +26,7 @@ export async function checkLongRuns(page, origin) {
   await page.route(list, (r) => r.fulfill({ json: [{ ...owner, runs }] }));
   const row = page.locator(`[data-run-id="${timed.id}"]`);
   const timing = row.locator("[data-run-timing]");
-  for (const width of [1366, 360]) {
+  for (const width of [1366, 720]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(origin);
     const link = row

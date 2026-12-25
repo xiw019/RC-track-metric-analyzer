@@ -188,7 +188,7 @@ async function checkReportRetry({ page, recording, telemetry, openRun, button, f
   }, { times: 2 });
   const before = writes.length;
   const viewport = page.viewportSize();
-  await page.setViewportSize({ width: 360, height: 740 });
+  await page.setViewportSize({ width: 720, height: 740 });
   await openRun();
   const alert = page.getByRole("alert").filter({ has: button("Refresh report") });
   await alert.waitFor({ timeout: 5000 });

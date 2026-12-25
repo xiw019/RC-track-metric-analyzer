@@ -23,7 +23,7 @@ export async function checkPhotoLimit({ page, home, button, select, field, read 
   await limit.press("Escape");
   assert.deepEqual(await read(path), { count: 0, limit: null, revision: 0 });
 
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("简体中文", page).click();
   await button("车辆照片上限").click();
   await select("保存方式").selectOption("limited");
@@ -108,7 +108,7 @@ async function checkIdentityEditor({ page, home, button, field, library, url }) 
   await form.waitFor({ state: "hidden" });
   await edit.click();
   assert.ok(await scope.isChecked());
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("简体中文", page).click();
   await form.getByText(/允许本机 ReID 跨场次/).waitFor();
   assert.ok(await form.evaluate((el) => el.scrollWidth <= el.clientWidth));
@@ -134,7 +134,7 @@ async function checkShellChange({ page, home, button, field, target, tile, libra
   await change.press("Escape");
   await edit.click();
   assert.equal(await change.isChecked(), false);
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("简体中文", page).click();
   await form.getByText("这辆车已换壳").click();
   await form.getByText(/换壳后无法撤销/).waitFor();
@@ -184,7 +184,7 @@ async function checkPhotoRemoval({ page, home, button, tile, target, patch, samp
   assert.ok(moved.previous_shell);
   assert.equal(moved.photo, "saved");
   await tile.click();
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("简体中文", page).click();
   assert.deepEqual(moved.photo_source, shot);
   assert.equal(await source.getAttribute("open"), null);
@@ -266,7 +266,7 @@ export async function checkVehicleLibrary({
   const pairs = home.locator(".vlPairs");
   await pairs.getByText("Photo pairs in this session").press("Enter");
   await pairs.getByText("Same car", { exact: true }).waitFor();
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 720, height: 800 });
   await button("简体中文", page).click();
   await pairs.getByText("同时出现的不同车辆").waitFor();
   assert.ok((await pairs.innerText()).includes("两张照片可以截自不同帧"));

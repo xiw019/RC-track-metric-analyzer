@@ -6,6 +6,8 @@ See the [module guide and regression checks](Refactoring.md) for the editor, ana
 
 [Studio home](../README.MD) · [Practice session](Practice.md) · [Release process](../RELEASING.md)
 
+Design and check the client for computers. The smallest supported window is 720 px wide. Phone layouts are out of scope.
+
 ## Daily development
 
 Use Python 3.11 and Node.js 22.18 or later. In a fresh Python environment, install the development dependencies once. Run these commands from the repository root.

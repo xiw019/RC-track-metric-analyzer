@@ -23,7 +23,8 @@ article {
   margin: 0;
 }
 body {
-  min-width: 300px;
+  /* Half of a 1440 px screen. Studio does not support phone widths. */
+  min-width: 720px;
 }
 button,
 input,
