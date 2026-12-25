@@ -25,7 +25,7 @@ export function ReplayDisplay({ children }: { children: ReactNode }) {
     try {
       localStorage.setItem(key, JSON.stringify(next));
     } catch {
-      // The offline player can still change units with storage disabled.
+      // The units still change for this visit with storage disabled.
     }
   }
   return (

@@ -4,7 +4,7 @@ Start with `python dev.py` from the repository root for a live preview with its 
 
 Run `python dev.py browser` from the repository root to exercise the built workbench in Google Chrome. Install the [development dependencies](../docs/Development.md) first. The [browser runner](tests/runDesk.mjs) compares rendered telemetry with API data at 201 positions in both speed units. The [shared exercise](tests/desk.browser.mjs) also accepts a private runner with a screenshot callback. Keep private recordings and captures outside Git.
 
-The desktop application and local server load `src/main.tsx`, which mounts `src/Studio.tsx`. The standalone review uses `src/Offline.tsx`. Both entries share the data types and theme at the root of `src`.
+The desktop application and local server load `src/main.tsx`, which mounts `src/Studio.tsx`.
 
 * Studio.tsx opens the Session catalogue unless a tracking job needs to resume. It owns the selected Session ID, editor requests and app settings. Keep the current editor mounted until the next source loads successfully.
 * [ActivityWorkspace](src/activity/ActivityWorkspace.tsx) loads activities, Events and the track library. The [Run list](src/activity/RunList.tsx) groups source actions by outing. The [forms](src/activity/ActivityForms.tsx) submit edits. Dropping on the Session list creates a dated Session with Run 1. On the open Session, a drop and **Add run from video** share one command that saves the next Run with its source. A drop in **Link video** selects an asset for the current Run. The server assigns names to unnamed Runs. Pass the source link ID into the editor so multiple Runs can share media with independent results. See [identity and ownership](../docs/Architecture.md#identity-and-ownership) and [the Chrome exercise](tests/runActivities.mjs).
@@ -20,8 +20,6 @@ The desktop application and local server load `src/main.tsx`, which mounts `src/
 When changing navigation, test all three drop targets and the file picker. Try a single lap, a complete session and a failed load. Verify the editor is absent during analysis. Check the return path from track setup, car selection and export tools in both languages.
 
 Run `npm ci` in this directory to install dependencies. Use `npm run build` to check the types and create the desktop assets in `dist`. Run `node --experimental-strip-types --test tests/*.test.mjs` to check replay logic.
-
-Use `node export-review.mjs <session directory>` to build a portable review from a local session. Keep recordings, exported reviews and generated assets outside Git.
 
 ## Run replay verification
 
