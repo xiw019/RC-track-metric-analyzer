@@ -1,4 +1,4 @@
-import { useSnapshot } from "../useSnapshot";
+import { useResource } from "../useResource";
 import { memo, useEffect, useRef, useState } from "react";
 import { Play } from "lucide-react";
 import { api } from "../api";
@@ -24,7 +24,7 @@ const latest = (): Request => ({ newer: [] });
 
 function useLapPages(session: string) {
   const [request, load] = useState<Request>(latest);
-  const { data: page, loading, error } = useSnapshot(async (signal) => {
+  const { data: page, loading, error } = useResource(async (signal) => {
     const query = request.before ? "?before=" + request.before : "";
     const result = await api<Page>("/practice/" + session + "/laps" + query, {
       signal,

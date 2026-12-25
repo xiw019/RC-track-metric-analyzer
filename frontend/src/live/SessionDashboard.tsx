@@ -1,4 +1,4 @@
-import { useSnapshot } from "../useSnapshot";
+import { useResource } from "../useResource";
 import { useMemo, useState } from "react";
 import { ChevronRight, Play } from "lucide-react";
 import { lapStats, seconds } from "../lapStats";
@@ -104,7 +104,7 @@ function Standings({
   history,
   runNames,
 }: Props) {
-  const { data: board, error, loading, retry } = useSnapshot(async (signal) => {
+  const { data: board, error, loading, retry } = useResource(async (signal) => {
     const next = await api<Board>(`/activities/${session}/standings`, { signal });
     if (next.session_id !== session) throw new Error("Session not found.");
     return next;

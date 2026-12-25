@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { fetchLap, type SavedSummary } from "../../library/recording.ts";
 import { api } from "../../api";
-import { useSnapshot } from "../../useSnapshot";
+import { useResource } from "../../useResource";
 import { runPath } from "../../activity/model.ts";
 import type { Library } from "../../live/vehicleChanges";
 import {
@@ -135,7 +135,7 @@ function traceSelection() {
 export function useTraces(laps: Lap[]) {
   const [selection] = useState(traceSelection);
   useEffect(() => () => selection.retain([]), [selection]);
-  const { data, error, loading, retry } = useSnapshot(() => {
+  const { data, error, loading, retry } = useResource(() => {
     selection.retain(laps);
     return Promise.all(laps.map(selection.read));
   }, laps);

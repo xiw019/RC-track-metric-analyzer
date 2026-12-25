@@ -10,6 +10,7 @@ import {
   Settings as Gear,
 } from "lucide-react";
 import { api } from "./api";
+import { useResource } from "./useResource";
 import type { Draft } from "./library/drafts";
 import {
   type DeviceInfo,
@@ -97,18 +98,9 @@ export default function App() {
   const prefs = usePreferences();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [appOptions, setAppOptions] = useState(enginePreferences);
-  const [device, setDevice] = useState<DeviceInfo | null>();
-  const probeError = device === null ? "Hardware check failed. CPU tracking is available." : "";
-  useEffect(() => {
-    if (!user) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    api<DeviceInfo>("/device", { signal }).then(
-      (info) => { if (!signal.aborted) setDevice(info); },
-      () => { if (!signal.aborted) setDevice(null); },
-    );
-    return () => controller.abort();
-  }, [user]);
+  const probe = useResource(!!user && ((signal) => api<DeviceInfo>("/device", { signal })), user);
+  const device = probe.error ? undefined : probe.data;
+  const probeError = probe.error ? "Hardware check failed. CPU tracking is available." : "";
   const disabled = locked || !!operation;
   async function load(choice: Parameters<typeof openRecording>[0]) {
     const { signal } = reads;
@@ -296,7 +288,6 @@ export default function App() {
                   setEditor(undefined);
                   navigation.reset();
                   guide.stop();
-                  setDevice(undefined);
                   setUser(null);
                 })
               }
