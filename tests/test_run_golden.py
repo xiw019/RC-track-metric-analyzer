@@ -1,0 +1,225 @@
+"""Characterise recorded and Live Run results through the HTTP API before the storage rewrite.
+
+Regenerate the recorded report digest after an intended change:
+cd tests && PYTHONPATH=.. python -B test_run_golden.py update
+"""
+import csv
+from datetime import date
+import io
+import json
+import math
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from browser_fixture import save_oval, seed
+from dashboard_browser_fixture import seed_dashboard
+from src.domain.activity import ActivitySession
+from src.domain.practice import Observation
+from src.live.practice import Practice
+from src.web.api import create_api
+from src.web.services.activity_workspace import ActivityWorkspace
+from src.web.services.practice_store import PracticeStore
+from src.web.services.recording_store import RecordingStore
+
+GOLDEN = Path(__file__).with_name('golden_oval.json')
+UPDATE = 'cd tests && PYTHONPATH=.. python -B test_run_golden.py update'
+# The fixture laps the oval in 160 and then 175 frames at 20 fps, starting 12.5 frames before the gate.
+FPS, LEAD, PERIODS = 20, 12.5, (160, 175)
+LAPS = [frames / FPS for frames in PERIODS]
+FINISH = [[160, 10], [160, 60]]
+# The dashboard seed: (first sample, lap durations, shares the first car, review, closing reason).
+STINTS = [(10.5, [3, 2], True, False, 'absent'), (1, [7], True, False, 'interrupted'),
+          (4, [1], False, True, 'absent'), (6, [], False, False, 'absent')]
+
+
+def serve(enter, root):
+    """Start the desktop API on one library. Call again to model a restart."""
+    with patch.dict(os.environ, RC_STUDIO_DATA=str(root)):
+        app = create_api(desktop=True, serve_frontend=False)
+    client = enter(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
+    return lambda path, **kwargs: client.request(kwargs.pop('method', 'GET'), '/api' + path,
+                                                 **kwargs).raise_for_status()
+
+
+def publish_recorded(root, get):
+    """The only storage coupling for recorded results: link the oval, save its tracks and measure it."""
+    asset, car, video = seed(root)
+    session = get('/activities/import', method='POST',
+                  json=dict(name='Oval practice', date='2026-12-17', asset_id=asset)).json()
+    link = session['runs'][0]['sources'][0]['id']
+    save_oval(RecordingStore(root), link, car, video)
+    report = get(f'/videos/{link}/results').json()
+    return session['id'], session['runs'][0]['id'], link, car, report
+
+
+def publish_live(root, key, feed):
+    """The only storage coupling for Live results: open a journal on a new Session and feed it."""
+    workspace = ActivityWorkspace(RecordingStore(root), 'local')
+    workspace.catalogue.save(ActivitySession(key, 'Live oval', date(2026, 12, 17)))
+    store = PracticeStore(workspace, key)
+    store.prepare()
+    engine = Practice(store, [], FINISH)
+    for at, box in feed:
+        engine.step(at, [Observation(tuple(box))])
+    engine.close('stopped')
+
+
+def digest(value, source):
+    """Keep the shape, the ends of long lists and rounded numbers. Hide generated identifiers."""
+    if isinstance(value, dict):
+        return {key: '<generated>' if key in ('planeKey', 'image') else digest(item, source)
+                for key, item in value.items()}
+    if isinstance(value, list):
+        if len(value) > 32:
+            return dict(count=len(value), first=digest(value[0], source),
+                        middle=digest(value[len(value) // 2], source), last=digest(value[-1], source))
+        return [digest(item, source) for item in value]
+    if isinstance(value, str):
+        return value.replace(source, '<source>')
+    return round(value, 6) if isinstance(value, float) else value
+
+
+def durations(entry):
+    return [lap['duration'] for lap in entry['laps']]
+
+
+class RecordedGoldenTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.root = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
+        cls.get = staticmethod(serve(cls.enterClassContext, cls.root))
+        cls.session, cls.run_id, cls.link, cls.car, cls.report = publish_recorded(cls.root, cls.get)
+
+    def assert_laps(self, measured):
+        # Linear interpolation across the curved gate passage stays within a tenth of a frame.
+        self.assertEqual(len(measured), len(LAPS))
+        for actual, expected in zip(measured, LAPS):
+            self.assertAlmostEqual(actual, expected, delta=.1 / FPS)
+
+    def test_run_result_and_standings_rows(self):
+        result = self.get(f'/activities/{self.session}/runs/{self.run_id}/results').json()
+        self.assertEqual((result['adopted'], result['publication']), (self.link, 'ready'))
+        self.assertEqual([(r['id'], r['kind'], r['published']) for r in result['results']],
+                         [(self.link, 'recording', True)])
+        board = self.get(f'/activities/{self.session}/standings').json()
+        self.assertEqual((board['pending'], board['damaged_names']), ([], []))
+        entry, = board['entries']
+        self.assertEqual((entry['run'], entry['name'], entry['review']), (self.run_id, 'Amber', True))
+        self.assertEqual([lap['number'] for lap in entry['laps']], [1, 2])
+        self.assert_laps(durations(entry))
+        self.assertAlmostEqual(entry['laps'][0]['start'], LEAD / FPS)
+        self.assertAlmostEqual(entry['laps'][-1]['end'], (LEAD + sum(PERIODS)) / FPS)
+
+    def test_report_measures_the_fixture_in_metres(self):
+        car, = self.report['cars']
+        self.assert_laps([lap['lap_time'] for lap in car['laps']])
+        self.assertEqual([s['frame'] for s in car['samples']], list(range(390)))
+        # The marked 300 by 160 pixel plane is 6 by 3.2 metres.
+        points = [(s['x'] * .02, s['y'] * .02) for s in self.car['samples']]
+        length = sum(math.dist(a, b) for a, b in zip(points, points[1:]))
+        self.assertAlmostEqual(car['stats']['measured_distance'], length, delta=.01 * length)
+
+    def test_exports_repeat_the_displayed_report(self):
+        exported = self.get(f'/videos/{self.link}/export/json').json()
+        self.assertEqual(exported, self.report)
+        rows = list(csv.DictReader(io.StringIO(self.get(f'/videos/{self.link}/export/csv').text)))
+        self.assertEqual([int(row['frame']) for row in rows], list(range(390)))
+        self.assertEqual({row['car_name'] for row in rows}, {'Amber'})
+        # A crossing belongs to the lap it starts, so each lap owns one row per frame of its period.
+        for number, frames in enumerate(PERIODS, 1):
+            lap = [row for row in rows if row['lap_number'] == str(number)]
+            self.assertEqual(len(lap), frames)
+            self.assertEqual(int(lap[0]['frame']), math.ceil(LEAD + sum(PERIODS[:number - 1])))
+            self.assertAlmostEqual(float(lap[0]['lap_time_s']), LAPS[number - 1], delta=.1 / FPS)
+        self.assertEqual(sum(not row['lap_number'] for row in rows), 390 - sum(PERIODS))
+
+    def snapshot(self):
+        text = self.get(f'/videos/{self.link}/export/csv').text
+        rows = [[float(cell) if cell.lstrip('-')[:1].isdigit() else cell for cell in row]
+                for row in csv.reader(io.StringIO(text))]
+        return json.loads(json.dumps(digest(dict(report=self.report, csv=rows), self.link)))
+
+    def assert_close(self, actual, expected, path='report'):
+        hint = f'{path} changed. Review, then regenerate with: {UPDATE}'
+        if isinstance(expected, float) and isinstance(actual, (int, float)):
+            self.assertAlmostEqual(actual, expected, delta=1e-5, msg=hint)
+        elif isinstance(expected, dict) and isinstance(actual, dict):
+            self.assertEqual(sorted(actual), sorted(expected), hint)
+            for key, item in expected.items():
+                self.assert_close(actual[key], item, f'{path}.{key}')
+        elif isinstance(expected, list) and isinstance(actual, list):
+            self.assertEqual(len(actual), len(expected), hint)
+            for index, item in enumerate(expected):
+                self.assert_close(actual[index], item, f'{path}[{index}]')
+        else:
+            self.assertEqual(actual, expected, hint)
+
+    def test_report_and_csv_match_the_reviewed_digest(self):
+        self.assert_close(self.snapshot(), json.loads(GOLDEN.read_text(encoding='utf8')))
+
+
+class LiveGoldenTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def test_journal_standings_and_laps_survive_a_restart(self):
+        seed_dashboard(self.root)
+        replies = []
+        for _ in range(2):
+            get = serve(self.enterContext, self.root)
+            session, = get('/activities').json()
+            board = get(f"/activities/{session['id']}/standings").json()
+            recent = get(f"/practice/{session['id']}/laps").json()
+            runs = [get(f"/practice/{session['id']}/runs/{run['id']}").json() for run in session['runs']]
+            replies.append((session, board, recent, runs))
+        self.assertEqual(replies[0], replies[1])
+        session, board, recent, runs = replies[1]
+        self.assertEqual((board['pending'], board['damaged_names']), ([], []))
+        entries = board['entries']
+        self.assertEqual([e['run'] for e in entries], [run['id'] for run in session['runs']])
+        first = entries[0]['vehicle_id']
+        for entry, (start, laps, shared, review, reason) in zip(entries, STINTS, strict=True):
+            self.assertEqual((durations(entry), entry['review'], entry['reason']), (laps, review, reason))
+            self.assertEqual([lap['number'] for lap in entry['laps']], list(range(1, len(laps) + 1)))
+            self.assertEqual([lap['at'] for lap in entry['laps']],
+                             [start + sum(laps[:n + 1]) for n in range(len(laps))])
+            self.assertEqual(entry['vehicle_id'] == first, shared)
+        self.assertEqual(len({e['vehicle_id'] for e in entries}), 3)
+        # Recent laps are newest first in commit order. Each Run page lists its own laps oldest first.
+        committed = [(run['id'], start, number, lap) for run, (start, laps, *_) in zip(session['runs'], STINTS)
+                     for number, lap in enumerate(laps, 1)]
+        self.assertEqual([(lap['run'], lap['started'], lap['number'], lap['duration']) for lap in recent['laps']],
+                         committed[::-1])
+        self.assertFalse(recent['more'])
+        self.assertEqual([[lap['duration'] for lap in run['laps']] for run in runs], [s[1] for s in STINTS])
+        self.assertEqual([run['reason'] for run in runs], [s[4] for s in STINTS])
+
+
+class ParityTests(unittest.TestCase):
+    def test_live_and_recorded_clocks_agree_on_one_trajectory(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        get = serve(self.enterContext, root)
+        session, _, _, car, _ = publish_recorded(root, get)
+        key = 'b' * 24
+        publish_live(root, key, ((s['frame'] / FPS, s['bbox']) for s in car['samples']))
+        recorded, = get(f'/activities/{session}/standings').json()['entries']
+        live, = get(f'/activities/{key}/standings').json()['entries']
+        self.assertEqual(len(durations(live)), len(durations(recorded)))
+        for a, b, expected in zip(durations(live), durations(recorded), LAPS, strict=True):
+            self.assertAlmostEqual(a, b, delta=1 / FPS)
+            self.assertAlmostEqual(a, expected, delta=1 / FPS)
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['update']:
+        RecordedGoldenTests.setUpClass()
+        GOLDEN.write_text(json.dumps(RecordedGoldenTests().snapshot(), indent=1) + '\n', encoding='utf8')
+        RecordedGoldenTests.doClassCleanups()
+    else:
+        unittest.main()

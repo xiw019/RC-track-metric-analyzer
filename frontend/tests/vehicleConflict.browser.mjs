@@ -71,7 +71,9 @@ export async function checkVehicleConflict(page, origin) {
   assert.equal(await picker.inputValue(), first.vehicle_id);
   await button("English").click();
   const saved = page.waitForResponse((r) => r.url() === url && r.request().method() === "PATCH");
-  await picker.press("Home");
+  // A closed macOS select ignores Home and opens a native menu that Chrome cannot drive.
+  if (process.platform === "darwin") await picker.selectOption(named(english));
+  else await picker.press("Home");
   assert.equal((await (await saved).json()).entries[0].vehicle_id, named(english));
   await button("Undo assignment").click();
   await page.getByText("Previous assignments restored.", { exact: true }).waitFor();
