@@ -2,7 +2,7 @@
 
 ## Current state
 
-The branch `refactor/unified-architecture` rebuilds the application from `94622bc`. It is pushed and not merged. The published releases are Windows 0.4.19 and macOS 0.4.13 from `main`. They do not contain this work.
+`main` contains the application that was rebuilt from `94622bc`. macOS 0.5.0 is its first release, from `7c99b6d`. Windows 0.4.19 is still the earlier application, because the Windows package must be built on a Windows computer. The branch `feature/live-parity` adds the full Live values, the distance comparison and faster recognition. It is pushed, not merged and not in 0.5.0. It uses `run-library-v9.sqlite3`, so it does not read a 0.5.0 library.
 
 Read these first:
 
