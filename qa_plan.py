@@ -60,7 +60,7 @@ class Plan:
         return " | ".join(steps)
 
 
-QUICK = Plan(("activity", "race_domain", "web_services", "release",
+QUICK = Plan(("activity", "analysis_contract", "web_services", "release",
               "activity_api.ActivityApiTests.test_studio_requires_run_sources_and_has_no_archive_routes"),
              web=True)
 FULL = Plan(all_python=True, web=True, build=True)
@@ -72,14 +72,14 @@ GROUPS = {
                 "motion_lock ort_detector reacquire rf_recovery tracker_adapters tracking_engine traffic",
     "grid": "drivable grid_detection lens_calibration seam_detection tile_fit track_alignment track_limits",
     "metrics": "bird chrono frame_reader g_meter session_laps",
-    "api": "accounts studio_api activity activity_api track_library registration analysis_contract race_domain "
+    "api": "accounts studio_api activity activity_api track_library registration analysis_contract "
            "web_services track_publication export_session",
     "windows": "ai_install payload release windows_upgrade",
 }
 
 # Patterns match repository paths, including nested directories. Union every matching rule.
 ACTIVITY = "activity activity_api track_library"
-RESULTS = GROUPS["metrics"] + " analysis_contract race_domain export_session"
+RESULTS = GROUPS["metrics"] + " analysis_contract export_session"
 RULES = (
     ("src/core/tracker_factory.py src/core/tracking_samples.py src/core/foreground.py",
      "live frame_reader web_services studio_api " + GROUPS["tracking"]),
@@ -118,7 +118,7 @@ RULES = (
     ("src/domain/activity.py src/domain/track_library.py src/web/routes/activities.py "
      "src/web/services/activity_catalogue.py src/web/services/activity_workspace.py "
      "src/web/routes/track_library.py src/web/services/track_library.py", ACTIVITY),
-    ("src/analysis/*.py src/domain/race.py src/web/measurements.py src/web/services/result_service.py "
+    ("src/analysis/*.py src/web/measurements.py src/web/services/result_service.py "
      "src/web/routes/exports.py src/web/routes/results.py src/core/bird.py src/core/chrono.py "
      "src/core/lap_detector.py src/web/services/report_projection.py src/web/services/report_cache.py",
      RESULTS + " offline_report report_cache report_reopen"),
@@ -126,7 +126,6 @@ RULES = (
      "report_reopen"),
     ("src/web/services/recording_store.py src/web/services/activity_catalogue.py "
      "src/web/routes/calibration.py src/core/track_alignment.py", "offline_report"),
-    ("src/domain/race.py", "activity"),
     ("src/web/routes/tracking.py src/web/services/tracking_jobs.py",
      "studio_api.StudioTests.test_job_visibility_and_cancellation_before_publication "
      "studio_api.StudioTests.test_worker_failure_reaches_the_owner"),

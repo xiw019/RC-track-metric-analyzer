@@ -7,7 +7,6 @@ import unittest
 from unittest.mock import patch
 
 from practice_journal import read_history
-from src.analysis.recorded import RecordedAnalysis
 from src.analysis.trajectory_csv import trajectory_csv
 from src.core.lap_detector import LapDetector
 from src.domain.activity import ActivitySession
@@ -266,4 +265,4 @@ class ReviewTests(unittest.TestCase):
         self.assertIn('bird_error', failed)
         self.assertNotIn('bird', failed)
         self.assertEqual(failed['cars'], ok['cars'])
-        self.assertEqual(trajectory_csv(RecordedAnalysis(ok)), trajectory_csv(RecordedAnalysis(failed)))
+        self.assertEqual(trajectory_csv(ok), trajectory_csv(failed))

@@ -76,7 +76,7 @@ A future Session dashboard, Garage, Event manager and new navigation need separa
 
 ## Compatibility and recovery
 
-[MeasuredReport](../src/domain/race.py) describes one result. [RecordedAnalysis](../src/analysis/recorded.py) retains the original payload. Recording, source link, saved ZIP and [ActivitySession](../src/domain/activity.py) IDs have different lifetimes. Keep them separate even when some values happen to match.
+The result JSON payload describes one measured report. Recording, source link, saved ZIP and [ActivitySession](../src/domain/activity.py) IDs have different lifetimes. Keep them separate even when some values happen to match.
 
 * Keep unlinked media discoverable for import. Existing ZIP archives remain on disk and have no API routes.
 * Offer a read only preview of how existing recordings could appear as activities. Require an explicit adoption step before writing associations. Repeat adoption safely without creating duplicate links. Never infer a shared outing solely from a date, filename or snapshot title.

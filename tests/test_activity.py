@@ -5,7 +5,6 @@ from datetime import date
 import unittest
 
 from src.domain.activity import ActivitySession, Event, Run, SourceLink
-from src.domain.race import Lap, MeasuredReport, Vehicle
 
 
 class ActivityTests(unittest.TestCase):
@@ -43,15 +42,10 @@ class ActivityTests(unittest.TestCase):
     def test_split_recording_uses_inclusive_source_bounds(self):
         first = SourceLink("first", "A", start_frame=100, end_frame=399)
         second = SourceLink("second", "A", start_frame=400, end_frame=899)
-        lap = Lap(1, 8.301, start_frame=420, end_frame=800)
-        report = MeasuredReport(second.id, (Vehicle(1, "Red", (lap,)),))
         session = self.session.add_run(Run("1", "First", sources=(first,)))
         session = session.add_run(Run("2", "Second", sources=(second,)))
         self.assertEqual([(link.start_frame, link.end_frame) for run in session.runs for link in run.sources],
                          [(100, 399), (400, 899)])
-        self.assertEqual(report.id, session.runs[1].sources[0].id)
-        self.assertLessEqual(second.start_frame, report.vehicles[0].laps[0].start_frame)
-        self.assertLessEqual(report.vehicles[0].laps[0].end_frame, second.end_frame)
 
     def test_two_clips_for_one_outing_preserve_unknown_sync(self):
         a = SourceLink("a", "first", offset_s=0)
@@ -64,27 +58,20 @@ class ActivityTests(unittest.TestCase):
         self.assertIsNone(b.offset_s)
 
     def test_second_camera_adds_no_runs_or_laps(self):
-        report = MeasuredReport("front", (Vehicle(1, "Car", (Lap(1, 10.5),)), Vehicle(2, "Car", (Lap(1, 12.3),))))
         run = Run("one", "Practice").link_source(SourceLink("front", "A"))
         session = self.session.add_run(run)
         linked = session.link_source("one", SourceLink("side", "B"))
         self.assertEqual(len(linked.runs), 1)
         self.assertEqual(len(linked.runs[0].sources), 2)
         self.assertEqual(len(session.runs[0].sources), 1)
-        self.assertEqual(report.lap_count, 2)
-        self.assertEqual(report.id, linked.runs[0].sources[0].id)
         self.assertFalse(hasattr(linked.runs[0], "participants"))
 
     def test_timing_without_video(self):
         timing = SourceLink("clock", "log", kind="timing")
         run = Run("run", "Heat", sources=(timing,))
-        lap = Lap(1, 9.123456789)
-        report = MeasuredReport(run.sources[0].id, (Vehicle(1, "Red", (lap,)),))
+        self.assertEqual(run.sources, (timing,))
         with self.assertRaises(ValueError):
             replace(timing, start_frame=0)
-        self.assertIsNone(lap.start_frame)
-        self.assertEqual(report.lap_count, 1)
-        self.assertEqual(lap.duration_s, 9.123456789)
 
     def test_invalid_intervals_and_clocks(self):
         for options in (

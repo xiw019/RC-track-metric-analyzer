@@ -12,8 +12,7 @@ from run_fixture import stub_link
 
 from fastapi.testclient import TestClient
 
-from src.analysis.recorded import RecordedAnalysis
-from src.analysis.trajectory_csv import trajectory_csv
+from src.analysis.trajectory_csv import laps_at_frames, trajectory_csv
 from src.web.api import create_api
 from src.web.services.recording_store import RecordingStore
 
@@ -83,11 +82,16 @@ class ContractTests(unittest.TestCase):
         second['id'] = 2
         second['laps'][0]['lap_time'] = .75
         result['cars'].append(second)
-        analysis = RecordedAnalysis(result)
-        with patch('src.analysis.recorded.Telemetry', side_effect=AssertionError):
-            rows = list(csv.DictReader(io.StringIO(trajectory_csv(analysis))))
+        rows = list(csv.DictReader(io.StringIO(trajectory_csv(result))))
         crossing = [(r['car_id'], r['lap_number'], r['lap_time_s']) for r in rows if r['frame'] == '20']
         self.assertEqual(crossing, [('8', '1', '0.5123456789'), ('2', '1', '0.75')])
+
+    def test_frame_ownership_at_shared_crossings_and_after_skipped_frames(self):
+        laps = [dict(lap_number=i, lap_time=1.0, start_frame=i * 10, end_frame=i * 10 + 10) for i in range(1, 5)]
+        self.assertEqual(list(laps_at_frames(laps, [7, 10, 19, 20, 41, 50])),
+                         [None, laps[0], laps[0], laps[1], laps[3], None])
+        untimed = [dict(lap_number=1, lap_time=9.000004)]
+        self.assertEqual(list(laps_at_frames(untimed, [0, 1])), [None, None])
 
     def test_old_archives_are_neither_exposed_nor_overwritten(self):
         archives = self.video.parent.parent / 'sessions'

@@ -194,7 +194,7 @@ class PlanTests(unittest.TestCase):
     def test_plan_only_does_not_run_tests(self):
         with patch.object(os, "environ", os.environ.copy()), patch("builtins.print"), \
                 patch("sys.argv", ["dev.py", "changed", "--plan"]), \
-                patch.object(dev, "changed_files", return_value={"src/domain/race.py"}), \
+                patch.object(dev, "changed_files", return_value={"src/domain/activity.py"}), \
                 patch.object(dev, "verify") as verify:
             dev.main()
         verify.assert_not_called()

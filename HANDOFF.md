@@ -128,7 +128,6 @@ The Windows installer was refreshed under the existing v0.4.6 tag by explicit re
 * [EditorState](frontend/src/library/recording.ts) contains a video, optional result, job and draft. This is transient UI state.
 * Studio leaves historical ZIP archives and folder labels untouched. The API imports media into a Run before calibration, analysis or export. A raw asset ID only identifies an import candidate.
 * [The workbench session](frontend/src/analysis/workbench/session.ts) converts results into display data. Observed samples supply measured telemetry. Incomplete distance traces fall back to the timeline. Distance comparison requires complete profiles, at least two laps, a usable projection and a valid reference path of 201 points.
-* [The domain Session](src/domain/race.py) describes measured race data. It borrows channels through the recording adapter. It has no activity editing or persistence lifecycle.
 
 * [ActivitySession](src/domain/activity.py) owns the ordered Runs for a visit. The workspace uses `/api/activities`. Studio does not register `/api/sessions`.
 
@@ -164,7 +163,7 @@ Keep source frame numbers distinct from elapsed tracker indices. [Late correctio
 
 ### P0.3 · Define a shared race data model
 
-The [recording adapter](src/analysis/recorded.py) maps existing results into typed values on demand. [Trajectory CSV](src/analysis/trajectory_csv.py) uses the domain for lap assignment. Snapshot counts also use the model. JSON and stored results retain all original fields. Keep the following dependency direction as the work continues.
+[Trajectory CSV](src/analysis/trajectory_csv.py) reads the result payload directly and assigns laps to frames itself. JSON and stored results retain all original fields. Keep the following dependency direction as the work continues.
 
 * **Presentation** owns React views, playback controls, localization and Canvas renderers.
 * **Application** coordinates session loading, tracking, calibration and analysis. It decides when a job may run and when results become visible.

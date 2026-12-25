@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from math import atan2, cos, dist, isfinite, sin, sqrt
 
-from .race import Point
+from .track_library import Point
 
 
 @dataclass(frozen=True, slots=True)

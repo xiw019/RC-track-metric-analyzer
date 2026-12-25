@@ -382,7 +382,7 @@ Desktop host or browser
     └── exports     → ResultService → JSON or CSV
 ```
 
-Arrows show the main calls and outputs. Several services share the recording store. The [domain](../src/domain) holds immutable values and invariants. It imports no web framework, storage driver or vision engine. The [analysis adapter](../src/analysis/recorded.py) depends on the domain. It lets the existing JSON payload and typed measurements coexist without converting every sample when a caller needs only lap counts.
+Arrows show the main calls and outputs. Several services share the recording store. The [domain](../src/domain) holds immutable values and invariants. It imports no web framework, storage driver or vision engine.
 
 The service layer still lives under [src/web/services](../src/web/services). It combines application logic and local infrastructure. For example, the track library validates a recording through the store and uses SQLite directly. Keep these concrete dependencies here while there is a single storage implementation. New analysis rules that need only measured values belong in the domain or analysis package.
 
@@ -404,13 +404,13 @@ DigitalTrack            venue
 * **Event and activity.** A driver can create an [ActivitySession](../src/domain/activity.py) before recording anything. Changing its title, Event or Run order preserves the IDs. A blank Run name becomes `Run 1`, `Run 2` and so on within that Session. The initial number is the next position. The server skips occupied names without regard to case. It saves the name once.
 * **Original recording.** [RecordingStore](../src/web/services/recording_store.py) derives the existing media key from the filename. A link also records the filename, byte count and modification time. These fields detect common replacements. They cannot prove content equality. Renaming the file can break playback.
 * **Recording view.** Each link ID doubles as the video ID for that view in the recording API. Two links to one asset get independent settings and results. The original video remains in the library. The view bounds constrain tracking and preserve the original frame clock. They do not create a trimmed video file.
-* **Measured report.** [MeasuredReport](../src/domain/race.py) describes the vehicles, laps, telemetry and optional track for one result. Vehicle identity scopes lap numbers. The catalogue stores activity metadata and links. Measured participant data stays with analysis results. Adding a camera creates no official lap count.
+* **Measured report.** The result JSON payload describes the vehicles, laps, telemetry and optional track for one result. Vehicle identity scopes lap numbers. The catalogue stores activity metadata and links. Measured participant data stays with analysis results. Adding a camera creates no official lap count.
 * **Media discovery.** Upload and list operations return asset IDs. Only an attached Run source can authorize analysis, playback or export. The API leaves historical ZIP archives untouched.
 * **Digital Track.** A Session may pin a published [TrackRevision](../src/domain/track_library.py) by ID. Revision numbers are local to a Layout. Publishing v2 preserves a Session pinned to v1. An ordinary measured Track contains the reference path for a particular result. Matching revision IDs alone cannot align two cameras.
 
 ### Moving existing features to Run ownership
 
-The catalogue and the timing journal agree on Session and Run IDs. Every recording operation resolves a link to its owning Run. [RecordedAnalysis](../src/analysis/recorded.py) uses the link as its report ID. An asset may belong to several outings.
+The catalogue and the timing journal agree on Session and Run IDs. Every recording operation resolves a link to its owning Run. An asset may belong to several outings.
 
 | Driver action | Authoritative record | What to keep local to the source |
 | --- | --- | --- |
