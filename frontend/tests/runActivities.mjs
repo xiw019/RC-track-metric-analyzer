@@ -289,6 +289,24 @@ try {
   await button("Cancel").click();
   assert.deepEqual((await read("track-library"))[0], venue);
   await button("Draw map").click();
+  // Drag the corner at 6 m, 4 m. Escape gives up the drag and keeps the map open.
+  const outline = home.getByLabel("Edit outline");
+  await outline.scrollIntoViewIfNeeded();
+  const onScreen = (x, y) => outline.evaluate((node, [x, y]) => {
+    const p = new DOMPoint(x, y).matrixTransform(node.getScreenCTM());
+    return [p.x, p.y];
+  }, [x, y]);
+  const corner = async () => [Number(await field("X (m)").inputValue()), Number(await field("Y (m)").inputValue())];
+  for (const cancel of [true, false]) {
+    await page.mouse.move(...await onScreen(6, 4));
+    await page.mouse.down();
+    await page.mouse.move(...await onScreen(5, 3), { steps: 4 });
+    const [x, y] = await corner();
+    assert.ok(Math.abs(x - 5) < 0.05 && Math.abs(y - 3) < 0.05, `Dragged corner at ${x}, ${y}`);
+    if (cancel) await page.keyboard.press("Escape");
+    await page.mouse.up();
+    assert.deepEqual(await corner(), cancel ? [6, 4] : [x, y]);
+  }
   await button("Add exclusion").click();
   await field("X (m)").fill("1");
   await button("Publish revision").click();
