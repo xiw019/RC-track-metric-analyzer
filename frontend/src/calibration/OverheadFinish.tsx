@@ -1,7 +1,8 @@
+import { ReferenceFrame, useReferenceFrame } from "./ReferenceFrame";
 import ZoomControls from "./ZoomControls";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { createPortal } from "react-dom";
 import { useSaveDialog } from "../useSaveDialog";
+import EditorDialog from "./EditorDialog";
 import {
   Check,
   Flag,
@@ -10,12 +11,11 @@ import {
   Trash2,
   Undo2,
   Video,
-  X,
 } from "lucide-react";
 import { vehicleLabel } from "../VehicleOptions";
 import type { BirdProjection, Point, ResultCar } from "../types";
 import { connected, overheadSamples, type Located } from "../replay/paths";
-import { lineLength, mapPoint, nearbyPass } from "./finishLine";
+import { lineLength, nearbyPass } from "./finishLine";
 import { usePointDrag } from "./usePointDrag";
 import "./overhead-finish.css";
 
@@ -43,6 +43,11 @@ type Props = {
 };
 type Stroke = PointerEvent<HTMLDivElement>;
 type Start = { id: number; point: Point; x: number; y: number };
+const mapText = {
+  alt: "Overhead track for finish line placement",
+  loading: "Loading overhead view…",
+  failed: "Could not load the map. Try the camera view.",
+};
 
 export default function OverheadFinish({
   view,
@@ -54,20 +59,24 @@ export default function OverheadFinish({
   onSave,
 }: Props) {
   const { dialog, saving, error, setError, save } = useSaveDialog(onClose);
-  const plane = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const start = useRef<Start | null>(null);
   const [steps, setSteps] = useState<Point[][]>([view.finish]);
   const [preview, setPreview] = useState<Point[]>();
-  const [ready, setReady] = useState(false);
-  const [zoom, setZoom] = useState(1);
   const [showPath, setShowPath] = useState(true);
   const points = steps[steps.length - 1];
   const near = useMemo(() => nearbyPass(cars, points, view.ppm), [cars, points, view.ppm]);
   const changed = steps.length > 1;
   const clear = points.length === 0 && hasLine && changed;
-  const enabled = ready && !saving;
-  const ratio = view.width / view.height;
+  // Zooming keeps the line, or the middle of an empty map, in view.
+  const frame = useReferenceFrame(
+    { src: view.image, width: view.width, height: view.height },
+    points.length === 2
+      ? [(points[0][0] + points[1][0]) / 2, (points[0][1] + points[1][1]) / 2]
+      : (points[0] ?? [view.width / 2, view.height / 2]),
+  );
+  const { zoom, setZoom, locate } = frame;
+  const enabled = frame.ready && !saving;
 
   function change(next: Point[]) {
     setPreview(undefined);
@@ -103,32 +112,7 @@ export default function OverheadFinish({
     ctx.lineWidth = 3;
     ctx.strokeStyle = "#7ecce6da";
     ctx.stroke(path);
-  }, [car, view]);
-  useEffect(() => {
-    const node = plane.current;
-    const box = node?.parentElement;
-    if (!node || !box) return;
-    const center =
-      points.length === 2
-        ? [(points[0][0] + points[1][0]) / 2, (points[0][1] + points[1][1]) / 2]
-        : (points[0] ?? [view.width / 2, view.height / 2]);
-    box.scrollTo(
-      node.offsetLeft +
-        (center[0] * node.clientWidth) / view.width -
-        box.clientWidth / 2,
-      node.offsetTop +
-        (center[1] * node.clientHeight) / view.height -
-        box.clientHeight / 2,
-    );
-  }, [zoom]);
-
-  const locate = (e: Stroke) =>
-    mapPoint(
-      view,
-      e.currentTarget.getBoundingClientRect(),
-      e.clientX,
-      e.clientY,
-    );
+  }, [car, view, frame.ready]);
   function begin(e: Stroke) {
     if (!enabled || !e.isPrimary || e.button !== 0 || points.length === 2)
       return;
@@ -161,31 +145,21 @@ export default function OverheadFinish({
     start.current = null;
     setPreview(undefined);
   }
-  return createPortal(
-    <dialog
-      className="of-modal"
-      ref={dialog}
-      aria-labelledby="of-title"
+  return (
+    <EditorDialog
+      dialog={dialog}
+      name="of"
+      title={<><Flag size={17} /> Finish line</>}
+      note="Overhead view · All cars"
+      closeLabel="Close finish line"
+      busy={saving}
+      onClose={onClose}
       onCancel={(e) => {
         e.preventDefault();
         if (start.current) cancelStroke();
         else if (!saving) onClose();
       }}
     >
-      <header>
-        <h2 id="of-title">
-          <Flag size={17} /> Finish line
-        </h2>
-        <small>Overhead view · All cars</small>
-        <button
-          type="button"
-          aria-label="Close finish line"
-          disabled={saving}
-          onClick={onClose}
-        >
-          <X size={18} />
-        </button>
-      </header>
       <div className="of-toolbar">
         <button
           type="button"
@@ -210,93 +184,75 @@ export default function OverheadFinish({
           <ZoomControls zoom={zoom} setZoom={setZoom} fitLabel="Fit map"/>
         </div>
       </div>
-      <div className="of-viewport">
-        <div
-          className="of-plane"
-          ref={plane}
-          data-draw={points.length < 2 && enabled}
-          style={{
-            width: "calc(min(100%, " + ratio * 60 + "svh) * " + zoom + ")",
-            aspectRatio: ratio,
-            touchAction: zoom === 1 && points.length < 2 ? "none" : "auto",
-          }}
-          onPointerDown={begin}
-          onPointerMove={(e) => {
-            if (enabled && !drag && e.isPrimary && points.length < 2)
-              setPreview(proposed(e));
-          }}
-          onPointerLeave={() => {
-            if (!start.current) setPreview(undefined);
-          }}
-          onPointerUp={end}
-          onPointerCancel={cancelStroke}
-          onLostPointerCapture={cancelStroke}
-        >
-          <img
-            src={view.image}
-            alt="Overhead track for finish line placement"
-            draggable={false}
-            onLoad={() => setReady(true)}
-            onError={() =>
-              setError("Could not load the map. Try the camera view.")
-            }
+      <ReferenceFrame
+        view={frame}
+        text={mapText}
+        data-draw={points.length < 2 && enabled}
+        style={{ touchAction: zoom === 1 && points.length < 2 ? "none" : "auto" }}
+        onPointerDown={begin}
+        onPointerMove={(e) => {
+          if (enabled && !drag && e.isPrimary && points.length < 2)
+            setPreview(proposed(e));
+        }}
+        onPointerLeave={() => {
+          if (!start.current) setPreview(undefined);
+        }}
+        onPointerUp={end}
+        onPointerCancel={cancelStroke}
+        onLostPointerCapture={cancelStroke}
+      >
+        {car && (
+          <canvas
+            ref={canvas}
+            width={view.width}
+            height={view.height}
+            hidden={!showPath}
           />
-          {car && (
-            <canvas
-              ref={canvas}
-              width={view.width}
-              height={view.height}
-              hidden={!showPath}
+        )}
+        {shown.length === 2 && (
+          <svg
+            viewBox={"0 0 " + view.width + " " + view.height}
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <line
+              x1={shown[0][0]}
+              y1={shown[0][1]}
+              x2={shown[1][0]}
+              y2={shown[1][1]}
+              stroke="#071014"
+              strokeWidth={6}
+              vectorEffect="non-scaling-stroke"
             />
-          )}
-          {shown.length === 2 && (
-            <svg
-              viewBox={"0 0 " + view.width + " " + view.height}
-              preserveAspectRatio="none"
-              aria-hidden="true"
-            >
-              <line
-                x1={shown[0][0]}
-                y1={shown[0][1]}
-                x2={shown[1][0]}
-                y2={shown[1][1]}
-                stroke="#071014"
-                strokeWidth={6}
-                vectorEffect="non-scaling-stroke"
-              />
-              <line
-                x1={shown[0][0]}
-                y1={shown[0][1]}
-                x2={shown[1][0]}
-                y2={shown[1][1]}
-                stroke={preview ? "white" : "var(--amber)"}
-                strokeDasharray={preview ? "5 4" : undefined}
-                strokeWidth={3}
-                vectorEffect="non-scaling-stroke"
-              />
-            </svg>
-          )}
-          {shown.map(([x, y], i) => (
-            <button
-              type="button"
-              className="of-end"
-              key={i}
-              aria-label={"Endpoint " + (i ? "B" : "A")}
-              title={"Drag endpoint " + (i ? "B" : "A")}
-              disabled={!enabled || !points[i]}
-              {...(points[i] && bind(i, x, y))}
-              style={{
-                left: (100 * x) / view.width + "%",
-                top: (100 * y) / view.height + "%",
-              }}
-            >
-              <span style={{ top: y / view.height < 0.1 ? 20 : -23 }}>
-                {i ? "B" : "A"}
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
+            <line
+              x1={shown[0][0]}
+              y1={shown[0][1]}
+              x2={shown[1][0]}
+              y2={shown[1][1]}
+              stroke={preview ? "white" : "var(--amber)"}
+              strokeDasharray={preview ? "5 4" : undefined}
+              strokeWidth={3}
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+        )}
+        {shown.map(([x, y], i) => (
+          <button
+            type="button"
+            className="of-end"
+            key={i}
+            aria-label={"Endpoint " + (i ? "B" : "A")}
+            title={"Drag endpoint " + (i ? "B" : "A")}
+            disabled={!enabled || !points[i]}
+            {...(points[i] && bind(i, x, y))}
+            style={frame.at([x, y])}
+          >
+            <span style={{ top: y / view.height < 0.1 ? 20 : -23 }}>
+              {i ? "B" : "A"}
+            </span>
+          </button>
+        ))}
+    </ReferenceFrame>
       <div className="of-hint" role="status">
         <span>
           {near && !drag && !preview
@@ -352,7 +308,6 @@ export default function OverheadFinish({
               : "Save finish line"}
         </button>
       </footer>
-    </dialog>,
-    document.body,
+    </EditorDialog>
   );
 }

@@ -306,7 +306,7 @@ async function checkFinishReturn({ page, frame, button, writes, recording, telem
   } finally {
     release.resolve();
   }
-  const plane = page.locator(".of-plane");
+  const plane = page.locator(".of-modal .cal-plane");
   await plane.locator("img").evaluate((img) => img.decode());
   const { width, height } = await plane.boundingBox();
   for (const y of [0.2, 0.4])

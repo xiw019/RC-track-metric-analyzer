@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useLibraryRead } from "./useLibraryRead";
 import { api } from "../api";
 import type { BirdProjection } from "../types";
-import { Boundary, extent, metricPoint, type Revision } from "./MetricMap";
+import { Boundary, extent, type Revision } from "./MetricMap";
+import { svgPoint } from "../calibration/pointEdits";
 
 type Pair = { local: number[]; target: number[] };
 type Fit = {
@@ -51,8 +52,8 @@ function AlignmentReview({
   const [pending, setPending] = useState<number[]>();
   const [checking, setChecking] = useState(anchors.length >= 3);
   const [preview, setPreview] = useState(record?.alignment);
-  const [confirmed, setConfirmed] = useState(!!record);
   const [ready, setReady] = useState(false);
+  const confirmed = !!preview && preview === record?.alignment;
   const { bird } = view;
   const [x, y] = bird.maskOrigin;
   const width = bird.width / bird.ppm,
@@ -61,7 +62,6 @@ function AlignmentReview({
   const pairs = [...anchors, ...checks];
   function undo() {
     setPreview(undefined);
-    setConfirmed(false);
     if (pending) setPending(undefined);
     else if (checks.length) setChecks(checks.slice(0, -1));
     else {
@@ -72,7 +72,6 @@ function AlignmentReview({
   function reset() {
     setPreview(undefined);
     setPending(undefined);
-    setConfirmed(false);
     setAnchors([]);
     setChecks([]);
     setChecking(false);
@@ -93,7 +92,6 @@ function AlignmentReview({
         const saved = await api<RecordData>(url, init);
         setRecord(saved);
         setPreview(saved.alignment);
-        setConfirmed(true);
       } else setPreview(await api<Fit>(url + "/preview", init));
     });
   }
@@ -161,7 +159,7 @@ function AlignmentReview({
                 (checking ? checks : anchors).length >= 32
               )
                 return;
-              const p = metricPoint(e);
+              const p = svgPoint(e);
               if (p) mark(p);
             }}
           >
@@ -196,11 +194,11 @@ function AlignmentReview({
             viewBox={bounds.box}
             onClick={(e) => {
               if (e.currentTarget.closest("fieldset")?.disabled) return;
-              const p = metricPoint(e);
+              const p = svgPoint(e);
               const matrix = e.currentTarget.getScreenCTM();
               if (!p || !matrix) return;
               // Let a click just outside a thin boundary select its surveyed vertex.
-              let nearest = p;
+              let nearest: number[] = p;
               let distance = 6 / Math.hypot(matrix.a, matrix.b);
               for (const ring of [revision.outer, ...revision.holes]) {
                 for (const vertex of ring) {

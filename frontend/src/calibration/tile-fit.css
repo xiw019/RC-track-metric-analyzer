@@ -11,7 +11,7 @@
 }
 .tf-open,
 .tf-modal button,
-.tf-top,
+.tf-modal > header,
 .tf-bar,
 .tf-heading,
 .tf-tools,
@@ -70,16 +70,16 @@
   color: var(--accent);
   background: var(--accent-soft);
 }
-.tf-top,
+.tf-modal > header,
 .tf-footer {
   padding: 13px 19px;
   gap: 12px;
 }
-.tf-top,
+.tf-modal > header,
 .tf-heading {
   justify-content: space-between;
 }
-.tf-top {
+.tf-modal > header {
   border-bottom: 1px solid var(--line);
 }
 .tf-footer {
@@ -287,7 +287,7 @@
     align-items: stretch;
     padding: 14px;
   }
-  .tf-top,
+  .tf-modal > header,
   .tf-footer {
     padding: 10px 12px;
   }
@@ -301,7 +301,7 @@
   .tf-modal .tf-bar button:not(.cta, .tf-dot) {
     padding-inline: 7px;
   }
-  .tf-top h2 {
+  .tf-modal > header h2 {
     font-size: 15px;
   }
   .tf-point {
