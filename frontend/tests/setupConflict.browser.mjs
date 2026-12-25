@@ -8,9 +8,7 @@ const button = (scope, name) => scope.getByRole("button", { name, exact: true })
 async function editLine(page) {
   const metadata = page.waitForResponse("**/api/videos/*/editor");
   await page.locator(".actRun .actOpen").first().click();
-  await button(page.locator("[data-analysis-desk]"), "All tools").click();
-  await page.locator(".track-menu .pop-btn").click();
-  await page.getByRole("button", { name: /Move the finish line/ }).click();
+  await button(page.locator("[data-analysis-desk]"), "Finish line").click();
   await button(page.getByRole("dialog"), "Clear line").click();
   return metadata;
 }
@@ -91,6 +89,7 @@ export async function checkSetupConflict(page, origin) {
 
     // A preview must not combine the newer projection and the old draft.
     const check = page.waitForResponse(url + "/limits?detect=true");
+    await button(page.locator("[data-analysis-desk]"), "Tracking").click();
     await page.locator("button.track-limits-toggle").click();
     const preview = await check;
     assert.equal(preview.status(), 409);

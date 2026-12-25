@@ -1,8 +1,7 @@
-import { overheadOrigin } from "../../replay/chrono.ts";
 import { bySamples, sampleAtFrame, samplesBetween } from "../../replay/paths.ts";
 import { speedCeiling } from "../../replay/speedColors.ts";
 import { clipRange } from "../../activity/model.ts";
-import type { Result, Sample, Video } from "../../types";
+import type { BirdProjection, Point, Result, Sample, Video } from "../../types";
 import type { ReportOwner } from "../../library/recording";
 
 // Source frame numbers belong to the observations, independent of video
@@ -41,6 +40,12 @@ export const frameIndex = bySamples((rows) => {
       samplesBetween(observed, first, endExclusive),
   };
 });
+
+// Manual calibration can anchor the grid at a corner other than world (0, 0).
+// maskOrigin is the floor position in metres at the top left of the image.
+function overheadOrigin({ maskOrigin, gridOrigin, ppm }: BirdProjection): Point {
+  return maskOrigin ? [-maskOrigin[0] * ppm, -maskOrigin[1] * ppm] : gridOrigin;
+}
 
 // All recordings share one timeline. Aligned traces unlock comparison only
 // when every recorded lap is represented, including laps from slower cars.

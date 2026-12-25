@@ -4,12 +4,12 @@ export async function checkPreviewRelease(page, origin) {
   await page.goto(origin);
   for (const pending of [false, true]) {
     await run.click();
-    await button("All tools").waitFor();
+    await button("Tracking").waitFor();
     // Keep the second request outstanding until the editor detaches its video.
     const preview = "**/api/videos/*/preview";
     if (pending) await page.route(preview, () => {}, { times: 1 });
     const request = pending && page.waitForRequest(preview);
-    await button("All tools").click();
+    await button("Tracking").click();
     await request;
     const video = await page.locator(".race-player video").elementHandle();
     if (!pending) await page.waitForFunction((v) => v.readyState > 1, video);

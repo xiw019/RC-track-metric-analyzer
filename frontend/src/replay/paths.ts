@@ -47,12 +47,6 @@ export function samplesBetween(rows: Sample[], first: number, end: number) {
   return partialRange(rows, first, end);
 }
 
-export function frameRange<T extends Sample>(rows: T[], first: number, last: number) {
-  if (!rows.length || (first <= rows[0].frame && last >= rows.at(-1)!.frame))
-    return rows;
-  return rows.slice(lowerBound(rows, first), lowerBound(rows, last + 1));
-}
-
 export type Located = Sample & { bev: Point };
 
 export const overheadSamples = bySamples((samples) =>
@@ -71,83 +65,7 @@ const shades = [
   "#8db9ff",
   "#e99dc5",
 ];
-function traces(samples: Sample[]) {
-  const segments: string[] = [],
-    dots: string[] = [];
-  let previous = -2;
-  for (const s of samples) {
-    if (s.observed) {
-      segments.push(
-        (connected(previous, s) ? "L" : "M") +
-          s.x.toFixed(1) +
-          " " +
-          s.y.toFixed(1),
-      );
-      previous = s.frame;
-    } else {
-      if (s.recovery)
-        dots.push(
-          "M" +
-            s.recovery.x.toFixed(1) +
-            " " +
-            s.recovery.y.toFixed(1) +
-            "l.01 0",
-        );
-    }
-  }
-  return { d: segments.join(" "), dots: dots.join(" ") };
-}
 // Preserve identity when focus changes or a different car is removed.
 export function carColor(id: number) {
   return shades[Math.max(0, id - 1) % shades.length];
-}
-
-export const sessionTrace = bySamples(traces);
-
-export const trailSeconds = 1.2;
-const fadeSteps = 24;
-
-// Age follows video time, including pauses, jumps and sparse offline samples.
-// Limit the SVG element count even when a recording has a high frame rate.
-export function cameraTrail(
-  rows: Sample[],
-  frame: number,
-  first: number,
-  fps: number,
-) {
-  const span = Math.max(1, Math.round(fps * trailSeconds));
-  const start = Math.max(first, frame - span);
-  const parts: { opacity: number; d: string; dots: string }[] = [];
-  const coord = (s: { x: number; y: number }) =>
-    s.x.toFixed(1) + " " + s.y.toFixed(1);
-  let lastEnd = -1;
-  let previous: Sample | undefined;
-  for (let i = lowerBound(rows, start); i < rows.length; i++) {
-    const row = rows[i];
-    if (row.frame > frame) break;
-    const from = previous;
-    previous = row;
-    const hit = !row.observed && row.recovery;
-    const join =
-      from?.observed &&
-      row.observed &&
-      connected(from.frame, row);
-    if (!join && !hit) continue;
-    const age = (frame - row.frame) / span;
-    if (age >= 1) continue;
-    const opacity = 1 - Math.floor(age * fadeSteps) / fadeSteps;
-    let part = parts.at(-1);
-    if (!part || part.opacity !== opacity) {
-      part = { opacity, d: "", dots: "" };
-      parts.push(part);
-      lastEnd = -1;
-    }
-    if (hit) part.dots += "M" + coord(hit) + "l.01 0";
-    else if (join) {
-      if (lastEnd !== from.frame) part.d += "M" + coord(from);
-      part.d += "L" + coord(row);
-      lastEnd = row.frame;
-    }
-  }
-  return parts;
 }

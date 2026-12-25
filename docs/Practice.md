@@ -138,7 +138,7 @@ For a missed car, select **Add manually** and draw a tight box. Keep drawing to 
 
 ![The endpoints A and B span only the lane on the near straight](lessons/Finish.png)
 
-With a map, select **Place the line** while Studio follows the cars. After tracking, choose **All tools → Track → Move the finish line**. If the timeline offers **Place the line**, you can use that shortcut. Without a map, Studio opens the camera view. Drag from the inside edge to the outside edge of one lane. Adjust A and B, then choose **Save finish line**.
+With a map, select **Place the line** while Studio follows the cars. After tracking, choose **Finish line** in the analysis header. Without a map, Studio opens the camera view. Drag from the inside edge to the outside edge of one lane. Adjust A and B, then choose **Save finish line**.
 
 The first pass starts the clock. The second pass in the same direction completes the lap. The third gives you another lap to compare. A line across two lanes can register unrelated passes. Move it and save again to recalculate without repeating detection.
 
@@ -174,7 +174,7 @@ Source footage by [M.A.R.A Auto](https://www.youtube.com/@maraauto). Watch the [
 
 1. Use a local copy you have permission to analyze. For the original 1920 × 1080 recording at 60 fps, try **F1571** through **F3183**. If your copy begins elsewhere, locate the start visually. The separate test clip below has 1,614 frames after import and begins at **F0**.
 2. On the starting grid, name the green car **Green** and the red car farther right **Red**. In the test clip their centers were near **(1281, 768)** and **(1813, 563)** in pixels from the upper left. Verify the paint before trusting the coordinates.
-3. To reproduce the timing check, skip the floor scale. Enable **Find cars again after a gap** and **Double-check gaps** in **Settings**. Follow both cars, then choose **All tools → Track → Move the finish line**. On the first frame, draw the line from approximately **(1020, 680)** to **(1275, 935)**. These positions apply only to the uncropped test view.
+3. To reproduce the timing check, skip the floor scale. Enable **Find cars again after a gap** and **Double-check gaps** in **Settings**. Follow both cars, then choose **Finish line** in the analysis header. On the first frame, draw the line from approximately **(1020, 680)** to **(1275, 935)**. These positions apply only to the uncropped test view.
 4. Around **00:34** in the source video, watch the green car alongside another car and the red car near a moving pole. Step through the encounter. A visible box can still be following the wrong car.
 
 ### Earlier timing exercise without a floor scale

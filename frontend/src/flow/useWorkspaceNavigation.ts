@@ -19,6 +19,6 @@ export function useWorkspaceNavigation(initial: EditorState) {
     editing,
     step,
     edit: (mode: Mode) => setState((prior) => enterEditor(prior, mode, !!initial.result)),
-    report: (step?: "review") => setState((prior) => showAnalysis(prior, step)),
+    report: () => setState(showAnalysis),
   };
 }

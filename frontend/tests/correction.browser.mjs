@@ -24,9 +24,9 @@ export async function checkReviewReadiness(page, origin) {
     await page.goto(origin);
     await page.locator(".actRun .actOpen").first().click();
     const report = page.locator("[data-analysis-desk]");
-    await report.locator("#slider").fill("20");
-    await button("All tools", report).click();
-    await button("Frame data").click();
+    await button("Tracking", report).click();
+    await button("Next gap").click();
+    await page.getByText("Gap at F20", { exact: true }).waitFor();
     const held = await pending.promise;
     const status = page.getByText("Checking track limits. You can still select cars manually.", { exact: true });
     await status.waitFor();
@@ -77,9 +77,8 @@ export async function checkCorrection(page, origin) {
   await page.goto(origin);
   await page.locator(".actRun .actOpen").first().click();
   const report = page.locator("[data-analysis-desk]");
-  await report.locator("#slider").fill("20");
-  await button("All tools", report).click();
-  await button("Frame data").click();
+  await button("Tracking", report).click();
+  await button("Next gap").click();
   await page.getByText("Gap at F20", { exact: true }).waitFor();
   await button("Reselect car").click();
   await button("Pick a car to follow").waitFor();

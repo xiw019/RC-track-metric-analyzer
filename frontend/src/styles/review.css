@@ -1,31 +1,3 @@
-.desk.dual-review {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(12px, 1.25vw, 18px);
-}
-.dual-review > .race-player {
-  align-self: stretch;
-  justify-content: flex-start;
-  background: var(--panel);
-}
-.dual-review .rp-screen {
-  flex: 1 0 auto;
-}
-.dual-review .rp-deck {
-  border-top: 1px solid var(--line);
-  min-height: 90px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.dual-review .inspector {
-  grid-column: 1 / -1;
-}
-.speed {
-  flex-wrap: wrap;
-}
-.speed em {
-  white-space: nowrap;
-}
 .guide {
   max-height: 88svh;
   overflow-y: auto;
@@ -33,144 +5,8 @@
 .gap-info {
   gap: 5px;
 }
-.monitor-actions button,
 .actions button {
   padding-inline: 6px;
-}
-@media (min-width: 961px) {
-  .dual-review .inspector {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr) minmax(0, 1.05fr);
-    gap: 10px clamp(18px, 2.25vw, 38px);
-    padding: clamp(16px, 1.4vw, 22px) clamp(18px, 1.8vw, 28px);
-    align-items: center;
-  }
-  .dual-review .inspector > .line {
-    grid-column: 1;
-    grid-row: 1;
-    align-self: start;
-  }
-  .dual-review .readout {
-    grid-column: 1;
-    grid-row: 2;
-  }
-  .dual-review .speed {
-    margin: 2px 0 7px;
-  }
-  .dual-review .speed strong {
-    font-size: clamp(40px, 3.7vw, 56px);
-  }
-  .dual-review .tach {
-    height: 9px;
-  }
-  .dual-review .inspector .metrics {
-    grid-column: 2;
-    grid-row: 1 / 3;
-    align-self: stretch;
-    align-items: center;
-    border-block: 0;
-    border-inline: 1px solid var(--line);
-    padding: 0 clamp(12px, 1.9vw, 35px);
-    row-gap: 12px;
-  }
-  .dual-review .metrics > div:nth-child(even) {
-    padding-left: clamp(10px, 1.7vw, 25px);
-  }
-  .dual-review .quality {
-    grid-column: 3;
-    grid-row: 1 / 3;
-    align-self: start;
-    margin-bottom: 49px;
-  }
-  .dual-review .monitor-actions {
-    grid-column: 3;
-    grid-row: 2;
-    align-self: end;
-  }
-  .dual-review .inspector:has(.frame-details) {
-    grid-template-columns: 1fr 1fr 1fr;
-  }
-  .dual-review .inspector:has(.frame-details) > .line {
-    grid-column: 1/3;
-  }
-  .dual-review .frame-details {
-    grid-column: 1/3;
-    grid-row: 2;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-    align-items: center;
-    gap: 8px 22px;
-  }
-  .dual-review .frame-details > :not(.frame-table) {
-    grid-column: 1;
-  }
-  .dual-review .frame-table {
-    grid-column: 2;
-    grid-row: 1/6;
-    border: 0;
-    padding: 0;
-  }
-  .dual-review .frame-details .tr {
-    min-height: 22px;
-  }
-}
-@media (min-width: 961px) {
-  .dual-review .g-meter {
-    grid-column: 2;
-    grid-row: 1 / 3;
-    border-inline: 1px solid var(--line);
-    padding-inline: clamp(12px, 1.5vw, 24px);
-  }
-  .dual-review .inspector:has(.g-meter) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr) minmax(0, 1fr);
-    gap: 10px clamp(12px, 1.55vw, 28px);
-  }
-  .dual-review .inspector:has(.g-meter) .metrics {
-    grid-column: 1 / -1;
-    grid-row: 3;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    border: 0;
-    border-top: 1px solid var(--line);
-    padding: 14px 0 0;
-  }
-  .dual-review .inspector:has(.g-meter) .metrics > div {
-    text-align: center;
-    padding: 0;
-  }
-  .dual-review .inspector:has(.g-meter) .metrics > div + div {
-    border-left: 1px solid var(--line);
-  }
-  .dual-review .inspector:has(.g-meter) .metrics span {
-    display: inline-flex;
-    margin: 0 9px 0 0;
-  }
-  .dual-review .inspector:has(.g-meter) .metrics strong {
-    font-size: 19px;
-    vertical-align: -1px;
-  }
-}
-@media (min-width: 701px) and (max-width: 960px) {
-  .dual-review .inspector:has(.g-meter) .metrics {
-    grid-row: 3 / 5;
-    grid-column: 1;
-  }
-  .dual-review .inspector:has(.g-meter) .quality,
-  .dual-review .inspector:has(.g-meter) .monitor-actions {
-    grid-column: 2;
-  }
-}
-@media (max-width: 700px) {
-  .dual-review .g-meter {
-    border-top: 1px solid var(--line);
-    padding-top: 14px;
-  }
-}
-@media (max-width: 790px) {
-  .desk.dual-review {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .dual-review .rp-deck {
-    min-height: 78px;
-  }
 }
 @media (max-width: 435px) {
   .mast-inner {
@@ -188,9 +24,6 @@
   .brand {
     gap: 5px;
   }
-  .speed strong {
-    font-size: 44px;
-  }
   .steps > div {
     font-size: 11px;
   }
@@ -199,7 +32,6 @@
   .import span {
     display: none;
   }
-  .monitor-actions button,
   .actions button {
     font-size: 12px;
   }

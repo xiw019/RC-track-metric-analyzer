@@ -58,7 +58,7 @@ Studio has two analysis tabs. Screenshots from earlier versions show **Report**,
 | Did I slow down before the apex? | **Lap Analysis** | Choose a corner and follow speed, acceleration and lateral G through the turn. |
 | How close was I to my best possible lap? | **Run overview** | Compare the best lap with **Sector potential**. The ideal lap combines best splits from different passes. |
 
-With only one lap or incomplete distance data, Studio keeps the recording timeline and available lap times. **Lap Analysis** requires two comparable laps. Use **All tools** for detailed editing and exports. Press **Esc** while reviewing a recording to return to **Sessions**.
+With only one lap or incomplete distance data, Studio keeps the recording timeline and available lap times. **Lap Analysis** requires two comparable laps. Use **Track setup**, **Finish line** and **Tracking** in the header to edit the Run and **Export** to save its data. Press **Esc** while reviewing a recording to return to **Sessions**.
 
 [Windows setup and NVIDIA support](#install-on-windows) · [Mac setup](#install-on-macos) · [How measurements work](docs/Reference.md)
 
@@ -103,13 +103,11 @@ Select **Find cars** if you need another scan. Choose **Follow this car** for ea
 
 With a map, select **Place the line** while Studio follows the cars. Drag from A to B across one clear straight as shown above. Keep the endpoints out of the next lane. Choose **Save finish line**.
 
-Already reviewing results? Open **All tools → Track → Move the finish line**. Without a scale, use the camera view. Saving a new line recalculates all cars from the recorded paths, so you can try a different location without running detection again.
+Already reviewing results? Choose **Finish line** in the analysis header. Without a scale, use the camera view. Saving a new line recalculates all cars from the recorded paths, so you can try a different location without running detection again.
 
 ### 5. Review a lap
 
 In **Run overview**, press **Play** to watch the recording. Click a row to open **Lap Analysis** for that lap. Check several rows and select **Compare laps** to overlay them. **Bird’s eye view** follows the current lap and colors the path by speed. **Acceleration** shows the selected car’s best lap, with green for acceleration, cyan for steady speed and red for slowing. Check each legend before comparing colors.
-
-For the detailed comparison controls, open **All tools → Session details**. Select a lap in **Laps**, choose a rival under **Compared with** and drag across **Compare**. Choose **Show frame** to inspect the video.
 
 [Follow all five steps with illustrations](docs/Practice.md) · [Check a missing or estimated lap](docs/Reference.md#why-a-lap-can-have-a-time-and-no-speed)
 
@@ -125,7 +123,7 @@ In **Lap Analysis**, select **Green L1** and set **Reference** to **Red L2**. Gr
 
 In **Lap Analysis**, drag the chart to **16.9 m** and enable **Lat G** and **Long G**. Green is 0.266 s ahead here. Its lateral acceleration is −1.46 g while its longitudinal acceleration is only 0.11 g. The car is changing direction quickly with little change in speed.
 
-The traces come from the video. Slowing can reflect braking, coasting or turning. [Read the G meter](docs/Reference.md#g-meter) or [check a braking point](docs/Replay.md#3-check-the-braking-points).
+The traces come from the video. Slowing can reflect braking, coasting or turning. [Read the G values](docs/Reference.md#lateral-and-longitudinal-g) or [check a braking point](docs/Replay.md#3-check-the-braking-points).
 
 ## Follow cars through traffic
 
@@ -133,9 +131,9 @@ Studio uses [RF-DETR](https://github.com/roboflow/rf-detr) for car detection and
 
 ![Car tracking settings for processing, gap recovery and learning the appearance of similar cars](docs/showcase/Tracking.png)
 
-1. From the analysis workspace, choose **All tools**. In **Settings**, enable **Find cars again after a gap** to search after an obstruction. **Double-check gaps** follows the missing section from both directions.
+1. From the analysis workspace, choose **Tracking**. In **Settings**, enable **Find cars again after a gap** to search after an obstruction. **Double-check gaps** follows the missing section from both directions.
 2. **Tell similar cars apart** learns from clear views in this clip. Similar paint, contact and long obstructions can still cause a swap.
-3. Watch both cars in **Run overview** through the first close pass. Under **All tools**, use the arrows in **Tracking coverage** to visit gaps and **Review** to inspect a return. High coverage alone cannot confirm identity.
+3. Watch both cars in **Run overview** through the first close pass. Choose **Tracking**. Under **Saved tracking**, use the arrows to visit each gap. **Reselect car** corrects the car from that frame and **Scan gaps** searches the missed frames again. A short list of gaps cannot confirm identity.
 
 [Review uncertain matches and estimated crossings](docs/Reference.md#tracking-gaps) · [Check the floor scale and exclude areas outside the track](docs/Reference.md#check-the-floor-scale)
 
@@ -143,15 +141,13 @@ Studio uses [RF-DETR](https://github.com/roboflow/rf-detr) for car detection and
 
 **To revisit a run**, choose **Open report** in the Session. Keep the original video for playback. Export measurements before tracking again if you want a separate copy. Quit Studio and copy the whole library when making a backup.
 
-**To share data**, open the working recording and choose **All tools**. These exports use km/h even if you display mph.
+**To share data**, open the Run and choose **Export** in the analysis header. These exports use km/h even if you display mph.
 
 | What you need | Where to find it |
 | --- | --- |
 | Times for every car | **Export → Lap times** for CSV |
-| One car or one lap | **Car records → Path** or the download beside a lap |
 | Every frame | **Export → Frame data** for CSV |
 | Full results | **Export → Full analysis** for JSON |
-| Calibrated map and legend | **More data → PNG** |
 
 [Read a sample export](docs/Replay.md#read-a-sample-export) · [Field definitions and measurement limits](docs/Reference.md#speed-and-acceleration)
 

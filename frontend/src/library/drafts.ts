@@ -108,7 +108,6 @@ export function restoreDraft(
       if (finish_reference !== saved.finish_reference) cal.finish_reference = finish_reference;
     }
   } else if (current.version !== draft.basis.version) return;
-  const mode = draft.mode === "review" ? "select" : draft.mode;
-  const frame = calibrationFrame(mode, cal);
-  return { ...draft, basis: current, cal, mode, frame: frame ?? draft.start };
+  const frame = calibrationFrame(draft.mode, cal);
+  return { ...draft, basis: current, cal, frame: frame ?? draft.start };
 }

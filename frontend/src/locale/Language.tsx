@@ -78,10 +78,10 @@ const patterns: [RegExp, string][] = [
   [/^Tracking (\d+) \/ (\d+) frames(.*)$/, "正在追踪 $1 / $2 帧$3"],
   [/^(\d+) points$/, "$1 个点"],
   [/^Redraw box for (.+)$/, "重新框选 $1"],
+  [/^Rename (.+)$/, "修改车名 $1"],
   [/^Remove exclusion (\d+)$/, "移除排除区 $1"],
   [/^Stop following (.+)$/, "停止追踪 $1"],
   [/^Name of car (\d+)$/, "车名 $1"],
-  [/^Select (.+) for telemetry$/, "查看 $1 的 Telemetry"],
   [/^(\d+) laps$/, "$1 圈"],
 ];
 export function tr(value: string): string {

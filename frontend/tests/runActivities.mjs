@@ -421,7 +421,7 @@ try {
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     // A queued command from the old desk cannot open editing tools while loading.
-    await frame.getByText("All tools", { exact: true }).evaluate((el) => el.click());
+    await frame.getByRole("button", { name: "Tracking", exact: true }).evaluate((el) => el.click());
     await page.evaluate(() => new Promise(requestAnimationFrame));
     assert.equal(await page.locator(".stepper").count(), 0);
     assert.equal(await frame.count(), 1);

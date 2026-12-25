@@ -4,9 +4,9 @@ import { editorHeaders } from "./manualLimits.browser.mjs";
 export async function checkCarEdits(page, origin) {
   const report = page.locator("[data-analysis-desk]");
   const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
-  const telemetry = page.getByLabel("Select car for telemetry").locator("option:checked");
+  const saved = page.locator(".cp-saved .repair strong");
   const dialog = page.getByRole("dialog", { name: "Rename car" });
-  const opener = button("Rename car");
+  const opener = page.locator(".cp-saved .repair .icon-btn");
   const name = dialog.getByLabel("Car name", { exact: true });
   const patches = [];
   const release = Promise.withResolvers();
@@ -23,21 +23,22 @@ export async function checkCarEdits(page, origin) {
     return route.fulfill({ headers: { ...headers, "X-RC-Tracks": "edit-" + id + "-" + name }, json: { id, name } });
   });
   await page.goto(origin);
+  const opened = page.waitForResponse("**/api/videos/*/editor");
   await page.locator(".actRun .actOpen").first().click();
-  await button("All tools", report).click();
-  const id = Number(await page.getByLabel("Select car for telemetry").inputValue());
+  await button("Tracking", report).click();
+  const { id } = (await (await opened).json()).result.cars[0];
   const boxName = page.getByLabel("Name of car " + id, { exact: true });
   async function rename(next) {
     await opener.click();
-    assert.equal(await name.inputValue(), await telemetry.innerText());
+    assert.equal(await name.inputValue(), await saved.innerText());
     await page.keyboard.insertText(next);
     assert.equal(await name.inputValue(), next);
     await button("Save name", dialog).click();
   }
   async function checkSaved(next) {
     await dialog.waitFor({ state: "hidden" });
-    assert.equal(await telemetry.innerText(), next);
-    await button("Cars", page.locator("nav.stepper")).click();
+    assert.equal(await saved.innerText(), next);
+    await button("Rename " + next).waitFor();
   }
 
   // An untouched box follows its saved name. A pending edit is independent.
@@ -58,15 +59,16 @@ export async function checkCarEdits(page, origin) {
   await button("Stop following Pending car").waitFor();
   assert.equal(await boxName.inputValue(), "Pending car");
   await button("Analysis report").click();
-  await button("All tools", report).click();
-  assert.equal(await telemetry.innerText(), "Ruby");
+  await button("Tracking", report).click();
+  assert.equal(await saved.innerText(), "Ruby");
+  assert.equal(await boxName.inputValue(), "Pending car");
   await opener.click();
   await dialog.getByText("This name applies only to this recording in this Run. The vehicle library, tracks and lap times stay the same.").waitFor();
   await name.fill("Discard me");
   await page.keyboard.press("Escape");
   await opener.and(page.locator(":focus")).waitFor();
   await button("简体中文").click();
-  await button("修改车名").click();
+  await button("修改车名 Ruby").click();
   const translated = page.getByRole("dialog", { name: "修改车名" });
   await translated.getByText("仅修改本次出车这段录像中的车名。车辆库、轨迹和圈速保持不变。").waitFor();
   const alias = translated.getByPlaceholder("车手、车号或昵称");
@@ -74,7 +76,7 @@ export async function checkCarEdits(page, origin) {
   await alias.fill("");
   await translated.getByText("请输入 1 到 40 个字符的单行车名。").waitFor();
   await page.keyboard.press("Escape");
-  await button("修改车名").and(page.locator(":focus")).waitFor();
+  await button("修改车名 Ruby").and(page.locator(":focus")).waitFor();
   await button("English").click();
   try {
     await opener.click();
@@ -91,7 +93,7 @@ export async function checkCarEdits(page, origin) {
   }
   await dialog.getByText("Rename rejected", { exact: true }).waitFor();
   assert.equal(await name.inputValue(), "Rejected");
-  assert.equal(await telemetry.innerText(), "Ruby");
+  assert.equal(await saved.innerText(), "Ruby");
   await button("Cancel", dialog).click();
   await opener.and(page.locator(":focus")).waitFor();
   await rename("Azure");
@@ -101,11 +103,10 @@ export async function checkCarEdits(page, origin) {
   console.log("Saved renames update untouched boxes and preserve draft names across a failed save.");
 }
 
-export async function checkCarFocus(page, origin) {
+export async function checkJobReset(page, origin) {
   const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
   const report = page.locator("[data-analysis-desk]");
-  const cars = button("Cars", page.locator("nav.stepper"));
-  const telemetry = page.getByLabel("Select car for telemetry");
+  const saved = page.locator(".cp-saved .repair strong");
   const highlighted = page.locator('.rp-overlay g[opacity="1"] text');
   let submitted;
   // Add a second selectable car without changing the fixture used by other pages.
@@ -120,39 +121,23 @@ export async function checkCarFocus(page, origin) {
     if (result.chrono) result.chrono.cars[id] = result.chrono.cars[first.id];
     await route.fulfill({ response, json });
   });
-  const review = async () => {
-    await button("Analysis report").click();
-    await button("All tools", report).click();
-  };
   await page.goto(origin);
   await page.locator(".actRun .actOpen").first().click();
-  await button("All tools", report).click();
-  const first = await telemetry.locator("option").first().innerText();
-  const [second] = await telemetry.selectOption({ label: "Second" });
-  await cars.click();
+  await button("Tracking", report).click();
+  const first = await saved.first().innerText();
+  assert.deepEqual(await saved.allInnerTexts(), [first, "Second"]);
   await button("Redraw box for " + first).click();
   await page.keyboard.press("Escape");
   assert.equal(await highlighted.textContent(), first);
-  await review();
-  assert.equal(await telemetry.inputValue(), second);
-  await telemetry.selectOption({ label: first });
-  await telemetry.selectOption(second);
-  await cars.click();
-  assert.equal(await highlighted.textContent(), first);
 
   await button("Stop following Second").click();
-  await review();
-  assert.equal(await telemetry.inputValue(), second);
-  await cars.click();
   await button("Stop following " + first).click();
   await button("Add manually").click();
   await button("Use the cars from last time").click();
   await button("Add manually").waitFor();
   assert.equal(await page.locator(".cp-remove").count(), 2);
   assert.equal(await highlighted.textContent(), first);
-  await review();
-  assert.equal(await telemetry.inputValue(), second);
-  console.log("Report focus survived draft redraw, removal and restoring boxes during manual entry.");
+  console.log("Draft redraw, removal and restoring boxes kept the saved cars during manual entry.");
 
   await page.route("**/api/videos/*/track", (route) => {
     const headers = editorHeaders(route);
@@ -166,13 +151,11 @@ export async function checkCarFocus(page, origin) {
   });
   await page.route("**/api/jobs/car-edit", (route) =>
     route.fulfill({ json: { ...submitted, status: "done", progress: 1 } }));
-  await cars.click();
   page.once("dialog", (dialog) => dialog.accept());
   await button("Follow 2 cars").click();
-  await button("All tools", report).click();
-  assert.equal(await telemetry.locator("option:checked").innerText(), "New first");
-  await cars.click();
+  await button("Tracking", report).click();
+  assert.deepEqual(await saved.allInnerTexts(), ["New first", "Second"]);
   assert.equal(await highlighted.textContent(), "New first");
   assert.equal(await page.locator(".cp-remove").count(), 2);
-  console.log("A completed job reset telemetry and draft boxes to the new report.");
+  console.log("A completed job reset the saved cars and draft boxes to the new report.");
 }

@@ -106,6 +106,7 @@ export function CarPicker({
   setNotice,
   restore,
   mapTrack,
+  repair,
 }: {
   video: Video;
   frame: number;
@@ -120,6 +121,7 @@ export function CarPicker({
   setNotice: (message: string) => void;
   restore?: () => void;
   mapTrack?: () => void;
+  repair?: ReactNode;
 }) {
   const { available, found, finding, pending, findCars } = picker;
   function thumbnail(bbox: Car["bbox"], at: number) {
@@ -184,6 +186,7 @@ export function CarPicker({
         <h3>How much of the video?</h3>
         <RangePresets range={range} fps={video.fps} setNotice={setNotice} />
       </div>
+      {repair}
       <div className="flex-end" inert={pending}>
         {restore && !cars.length && (
           <button type="button" className="text-btn" onClick={restore}>

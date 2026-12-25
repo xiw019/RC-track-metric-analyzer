@@ -81,7 +81,6 @@ const fresh = {
   lineChanged: false,
   cars: 0,
   tracking: false,
-  laps: 0,
   detector: true,
 };
 const scale = { ...fresh, calibrated: true, corners: 4, grid: "manual" };
@@ -95,9 +94,9 @@ test("Lessons follow the recording workflow, including finish placement during t
     hint(map).step,
     hint(scale).step,
     hint({ ...scale, cars: 2, tracking: true }).step,
-    hint({ ...timed, mode: "review", laps: 2 }).step,
   ];
-  assert.deepEqual(sequence, [...steps]);
+  // The analysis desk opens the last lesson itself.
+  assert.deepEqual([...sequence, "Run analysis"], [...steps]);
   assert.equal(hint(map).action, "track");
   assert.equal(hint({ ...map, returnToReport: true }).label, "Back to Run analysis");
   assert.equal(hint({ ...scale, tracking: true }).action, undefined);
@@ -127,11 +126,6 @@ test("Scans and manual edits stay in the current editor", () => {
   assert.equal(hint({ ...timed, mode: "finish" }).step, "Finish");
 });
 
-test("Skipping the map still allows manual selection and a timed lap", () => {
+test("Without a detector the driver draws each car by hand", () => {
   assert.match(hint({ detector: false }).text, /draw a tight box/);
-  assert.equal(hint({ mode: "review" }).action, "finish");
-  const camera = { mode: "review", lineSaved: true, finishPoints: 2 };
-  assert.match(hint(camera).text, /two crossings/);
-  assert.equal(hint({ ...camera, laps: 1 }).action, "grid");
-  assert.equal(hint({ ...timed, mode: "review", laps: 2 }).action, undefined);
 });
