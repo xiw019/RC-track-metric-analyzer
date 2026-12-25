@@ -1,24 +1,23 @@
 import { createRef, useMemo, useState, type RefObject } from "react";
 import { cameraName, clipRange, type ReplaySource } from "../../activity/model";
-import { editorSource } from "../../library/recording";
+import { editorSource, liveLapPath, type ReportOwner } from "../../library/recording";
 import { LapPlayer, SavedLap, Unavailable, type LapPosition } from "../../live/LapVideo";
 import { useResource } from "../../useResource";
-import type { Lap, RunSource } from "./runData";
+import type { Lap } from "../metrics";
 import "./runReplay.css";
 
-type Props = { source: RunSource; lap: Lap; sources: ReplaySource[] };
-type Owner = { sessionId: string; runId: string };
+type Props = { owner: ReportOwner; lap: Lap; sources: ReplaySource[] };
 
 // A source offset converts its media time to Run time. Never assume that
 // independently imported cameras started together.
-function shift(lap: Lap, origin: ReplaySource | undefined, camera: ReplaySource) {
-  if ("path" in lap) return;
-  if (lap.replay.key === camera.id || origin?.asset_id === camera.asset_id) return 0;
+function shift({ linkId }: ReportOwner, origin: ReplaySource | undefined, camera: ReplaySource) {
+  if (linkId === "live") return;
+  if (linkId === camera.id || origin?.asset_id === camera.asset_id) return 0;
   if (origin?.offset_s != null && camera.offset_s != null) return origin.offset_s - camera.offset_s;
 }
 
 function Camera({ owner, camera, lap, delta, position }: {
-  owner: Owner;
+  owner: ReportOwner;
   camera: ReplaySource;
   lap: Lap;
   delta?: number;
@@ -36,9 +35,9 @@ function Camera({ owner, camera, lap, delta, position }: {
   const { first, last } = clipRange(video);
   const left = Math.max(first, camera.start_frame ?? 0) / fps;
   const right = (Math.min(last, camera.end_frame ?? last) + 1) / fps;
-  const aligned = delta != null && "start" in lap;
+  const aligned = delta != null;
   const from = aligned ? lap.start + delta : left;
-  const until = aligned ? lap.end + delta : right;
+  const until = aligned ? lap.start + lap.duration + delta : right;
   const start = Math.max(from, left), end = Math.min(until, right);
   if (start >= end) return <p role="status">This lap is outside the linked range.</p>;
   return <>
@@ -49,14 +48,13 @@ function Camera({ owner, camera, lap, delta, position }: {
   </>;
 }
 
-export default function RunReplay({ source, lap, sources }: Props) {
+export default function RunReplay({ owner, lap, sources }: Props) {
   const [selected, select] = useState("");
   const position = useMemo(() => createRef<LapPosition>(), [lap.id]);
-  const owner = source.kind === "timing" ? source : source.replay?.owner;
-  const live = "path" in lap;
-  if (!owner || (!live && !sources.length)) return null;
+  const live = owner.linkId === "live";
+  if (!live && !sources.length) return null;
   const camera = sources.find((item) => item.id === selected);
-  const origin = live ? undefined : sources.find((item) => item.id === lap.replay.key);
+  const origin = sources.find((item) => item.id === owner.linkId);
   return (
     <section className="runReplay lapVideo">
       <label>
@@ -69,9 +67,9 @@ export default function RunReplay({ source, lap, sources }: Props) {
           ))}
         </select>
       </label>
-      {selected === "live" && live && <SavedLap path={lap.path + "/video"} />}
+      {selected === "live" && live && <SavedLap path={liveLapPath(owner, lap) + "/video"} />}
       {camera && <Camera key={camera.id} owner={owner} camera={camera} lap={lap}
-        delta={shift(lap, origin, camera)} position={position} />}
+        delta={shift(owner, origin, camera)} position={position} />}
     </section>
   );
 }

@@ -151,15 +151,6 @@
      "distance": 24.93645,
      "peak_g": 0.13756,
      "observed": 1.0
-    },
-    "stats": {
-     "top_speed": 6.205879,
-     "best_lap_number": 1,
-     "best_lap_time": 8.001119,
-     "best_lap_estimated": false,
-     "average_speed": 4.62257,
-     "measured_distance": 24.93645,
-     "observed_fraction": 1.0
     }
    }
   ],
@@ -191,20 +182,6 @@
   "chrono": {
    "cars": {
     "7": {
-     "stats": {
-      "best": 8.001119,
-      "average": 8.375,
-      "best5": null,
-      "best3_run": null,
-      "consistency": null,
-      "clean": [
-       true,
-       true
-      ],
-      "laps": 2
-     },
-     "top_speed": 6.205879,
-     "max_g": 0.13756,
      "laps": {
       "1": {
        "sectors": [
@@ -223,8 +200,7 @@
         "first": 6.21,
         "middle": 6.2,
         "last": 6.16
-       },
-       "brakes": []
+       }
       },
       "2": {
        "sectors": [
@@ -243,8 +219,7 @@
         "first": 6.06,
         "middle": 5.67,
         "last": 5.67
-       },
-       "brakes": []
+       }
       }
      },
      "ideal": {
@@ -267,18 +242,6 @@
     }
    },
    "length": 10.473995,
-   "sectors": [
-    0,
-    3.491332,
-    6.982664,
-    10.473995
-   ],
-   "distance": {
-    "count": 201,
-    "first": 0.0,
-    "middle": 5.236998,
-    "last": 10.473995
-   },
    "path": {
     "count": 201,
     "first": [

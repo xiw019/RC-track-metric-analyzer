@@ -1,6 +1,6 @@
 import { measuredSpeedColor, trendFor } from "../../replay/speedColors.ts";
 import { clamp } from "./measurements.js";
-import { num } from "./format.ts";
+import { num } from "../../format.ts";
 
 export function createVisuals(desk) {
   const { state, root, env } = desk;
@@ -558,28 +558,6 @@ export function createVisuals(desk) {
     const now = desk.currentSample(state.activeCar);
     if (hasG(now)) {
       dot(ctx, ...xy(now), 6, desk.cols[state.activeCar]);
-      const lat = now.g_lat * sign;
-      desk.put("gLat", num(Math.abs(lat), 2) + " g");
-      desk.put(
-        "gTurn",
-        Math.abs(lat) < 0.15
-          ? "Straight"
-          : lat > 0
-            ? "Right turn"
-            : "Left turn",
-      );
-      desk.put("gLong", num(Math.abs(now.g_long), 2) + " g");
-      desk.put(
-        "gPhase",
-        Math.abs(now.g_long) < 0.15
-          ? "Steady"
-          : now.g_long > 0
-            ? "Accelerating"
-            : "Braking",
-      );
-    } else {
-      for (const id of ["gLat", "gLong"]) desk.put(id, "—");
-      for (const id of ["gTurn", "gPhase"]) desk.put(id, "No reading");
     }
   }
   function meter() {

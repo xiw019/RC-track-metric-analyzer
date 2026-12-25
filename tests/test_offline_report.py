@@ -55,7 +55,7 @@ class OfflineReportTests(unittest.TestCase):
         result = response.json()
         car, = result['cars']
         self.assertEqual(len(car['laps']), 2)
-        self.assertGreater(car['stats']['measured_distance'], 0)
+        self.assertGreater(car['summary']['distance'], 0)
         self.assertTrue(any(s['speed'] and s['world'] for s in car['samples']))
         return result
 
@@ -142,8 +142,8 @@ class OfflineReportTests(unittest.TestCase):
         car, = saved['cars']
         lap, = car['laps']
         self.assertAlmostEqual(lap['lap_time'], 8.375, places=3)
-        self.assertAlmostEqual(car['stats']['best_lap_time'], 8.375, places=3)
-        self.assertEqual(car['stats']['measured_distance'], online['cars'][0]['stats']['measured_distance'])
+        self.assertAlmostEqual(car['summary']['best'], 8.375, places=3)
+        self.assertEqual(car['summary']['distance'], online['cars'][0]['summary']['distance'])
 
     def test_new_limits_preserve_moving_camera_measurements_and_gaps(self):
         online = self.moving_camera_report()
@@ -215,8 +215,8 @@ class OfflineReportTests(unittest.TestCase):
         result = self.offline()
         car, = result['cars']
         self.assertEqual(len(car['laps']), 2)
-        self.assertAlmostEqual(car['stats']['best_lap_time'], 8, places=2)
-        self.assertIsNone(car['stats']['measured_distance'])
+        self.assertAlmostEqual(car['summary']['best'], 8, places=2)
+        self.assertIsNone(car['summary']['distance'])
         self.assertTrue(all(s['speed'] is None and s['world'] is None for s in car['samples']))
 
     def test_changed_calibration_cannot_reuse_obsolete_measurements(self):

@@ -54,7 +54,7 @@ def measure(count, published):
 
         with patch.object(sqlite3, 'connect', trace):
             board = standings(workspace, 'visit')
-        assert not board['pending'] and not board['damaged_names']
+        assert not board['pending']
         entries = board['entries']
         assert [row['run'] for row in entries] == ([run.id for run in runs] if published else [])
         assert all(len(row['laps']) == 20 and row['name'] == 'Racer' for row in entries)

@@ -257,6 +257,8 @@ export default function OverheadFinish({
         <span>
           {near && !drag && !preview
             ? near.name + " passed just beyond " + near.end + ". Check that the line spans the full lane."
+            : clear
+            ? "Studio will choose the line at the entry of the longest straight."
             : points.length === 2
             ? "Drag A or B to cover the full width of one lane."
             : points.length === 1
@@ -304,7 +306,7 @@ export default function OverheadFinish({
           {saving
             ? "Saving…"
             : clear
-              ? "Remove finish line"
+              ? "Use automatic line"
               : "Save finish line"}
         </button>
       </footer>

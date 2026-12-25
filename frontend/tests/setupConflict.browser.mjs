@@ -70,7 +70,7 @@ export async function checkSetupConflict(page, origin) {
     const newer = await moved.json();
     assert.notDeepEqual(newer.finish, original.finish);
 
-    const stale = await save(page, "Remove finish line");
+    const stale = await save(page, "Use automatic line");
     assert.equal(stale.status(), 409, "The older window erased the new finish line");
     assert.equal(stale.headers()["x-rc-conflict"], "setup");
     assert.ok(loaded.headers()[version]);
@@ -82,7 +82,7 @@ export async function checkSetupConflict(page, origin) {
       "Calibration changed. Reopen this Run before editing.", { exact: true },
     ).waitFor();
 
-    const retry = await save(page, "Remove finish line");
+    const retry = await save(page, "Use automatic line");
     assert.equal(retry.status(), 409);
     assert.equal(retry.request().headers()[version], loaded.headers()[version]);
     await button(page, "Close finish line").click();
@@ -104,7 +104,7 @@ export async function checkSetupConflict(page, origin) {
     assert.deepEqual((await reopened.json()).video.calibration, newer);
     assert.equal(reopened.headers()[version], latest);
     const refreshed = page.waitForResponse(url + "/results");
-    const cleared = await save(page, "Remove finish line");
+    const cleared = await save(page, "Use automatic line");
     assert.ok(cleared.ok());
     assert.equal(cleared.request().headers()[version], latest);
     assert.deepEqual((await (await refreshed).json()).calibration.finish, []);

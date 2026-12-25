@@ -49,7 +49,7 @@ function overheadOrigin({ maskOrigin, gridOrigin, ppm }: BirdProjection): Point 
 
 // All recordings share one timeline. Aligned traces unlock comparison only
 // when every recorded lap is represented, including laps from slower cars.
-export function recordingSession(v: Video, r: Result | null, tracks?: string, owner?: ReportOwner) {
+export function recordingSession(v: Video, r: Result | null, version?: string, owner?: ReportOwner) {
   const chrono = r?.chrono,
     bird = r?.bird,
     calibration = r?.calibration ?? v.calibration;
@@ -91,14 +91,9 @@ export function recordingSession(v: Video, r: Result | null, tracks?: string, ow
     return {
       id: car.id,
       name: car.name,
-      stats: car.stats,
       samples,
       laps,
-      average: measured?.stats?.average,
-      consistency: measured?.stats?.consistency,
-      // Held peaks are steadier than single-frame maxima.
-      peak: measured?.top_speed ?? car.stats.top_speed,
-      maxG: measured?.max_g,
+      ideal: measured?.ideal?.sectors,
     };
   });
   const aligned =
@@ -113,8 +108,8 @@ export function recordingSession(v: Video, r: Result | null, tracks?: string, ow
   return {
     basic: !aligned,
     key: v.id,
-    revision: tracks?.split(":", 1)[0],
-    tracks,
+    revision: version?.split(/[:.]/, 1)[0],
+    version,
     owner,
     title: v.name.replace(/^[a-f0-9]{8}_/i, ""),
     fps: v.fps,
@@ -127,16 +122,18 @@ export function recordingSession(v: Video, r: Result | null, tracks?: string, ow
     ceiling,
     hasSpeed,
     hasCalibration: !!calibration?.points?.length,
-    hasFinish:
-      (calibration?.finish ?? r?.timing?.finish ?? v.timing?.finish)?.length ===
-      2,
+    hasFinish: r?.finish.placed ?? false,
     image: bird?.image,
     // The virtual circuit needs the projection and track limits.
     bird,
     limits: calibration?.drive_mask?.outer,
     origin: bird && overheadOrigin(bird),
     ppm: bird?.ppm,
-    finish: bird?.finish ?? [],
+    // The line of the driver is in map pixels. The default line is in floor metres.
+    finish: bird?.finish.length ? bird.finish : (bird && r.finish.default && r.finish.world?.map(([x, y]): Point => {
+      const [left, top] = overheadOrigin(bird);
+      return [left + x * bird.ppm, top + y * bird.ppm];
+    })) || [],
     turns: chrono?.corners ?? [],
     length: chrono?.length,
     path: chrono?.path,

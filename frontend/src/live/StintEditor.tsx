@@ -1,4 +1,4 @@
-import { seconds } from "../lapStats";
+import { num } from "../format";
 import { VehiclePicker } from "../VehicleOptions";
 import type { Stint } from "./vehicleChanges";
 import type { VehicleLibrary } from "./useVehicleLibrary";
@@ -36,7 +36,7 @@ export default function StintEditor({
       )}
       {!compact && e.laps.map((l) => (
         <span key={l.number}>
-          <small>{l.number}</small> <b>{seconds(l.duration)} s</b>
+          <small>{l.number}</small> <b>{num(l.duration)} s</b>
         </span>
       ))}
     </div>

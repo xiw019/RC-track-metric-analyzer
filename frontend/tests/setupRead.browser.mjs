@@ -74,7 +74,7 @@ export async function checkDialogSaves(page, origin) {
     await button(page, "Analysis report").click();
     await button(desk, "Finish line").click();
     await button(dialog, "Clear line").click();
-    await retryDraft(page, calibration + "/finish", "Remove finish line");
+    await retryDraft(page, calibration + "/finish", "Use automatic line");
     const saved = (await (await page.request.get(url)).json()).calibration;
     assert.equal(saved.drive_mask.outer.length, 4);
     assert.deepEqual(saved.finish, []);
@@ -117,7 +117,7 @@ export async function checkSetupRead(page, origin) {
     const place = button(frame, "Place the line");
     await place.waitFor();
     // The peer left no line, so the fresh report times its one lap from the default line.
-    await frame.locator("#lap0_0").waitFor();
+    await frame.locator('.metricLaps [data-lap$="/7/1"]').waitFor();
     assert.equal(await frame.getByText("No complete laps", { exact: true }).count(), 0);
     assert.equal(snapshots.length, 2);
     assert.equal(reports.length, 0);
@@ -283,7 +283,7 @@ export async function checkSetupDuringJob(page, origin) {
       return route.continue();
     }, { times: 1 });
     const write = page.waitForResponse(finish);
-    await button(page, "Remove finish line").click();
+    await button(page, "Use automatic line").click();
     const committed = await write;
     assert.ok(committed.ok());
     const current = committed.headers()[version];

@@ -83,9 +83,12 @@ class VehicleLibraryTests(VehicleLibraryCase):
         after = result['entries']
         self.assertEqual([e['vehicle_id'] for e in after], [target]*3)
         self.assertEqual([e['laps'] for e in after], [e['laps'] for e in before])
-        report = self.client.get(self.url.replace('identities', 'runs/'+run)).json()
-        self.assertEqual([e['name'] for e in report['entries']], ['Lime']*3)
+        # The library and the Run read one record for the joined car.
+        report = self.client.get(f'/api/activities/{self.store.session}/runs/{run}/metrics').json()
+        self.assertEqual([e['label'] for e in report['cars']], ['Lime']*3)
         self.assertEqual(len(report['laps']), 3)
+        self.assertEqual(report['vehicles'], result['vehicles'])
+        self.assertEqual([v['laps'] for v in result['vehicles']], [3])
         undo = [dict(self.change(a, b['vehicle_id']), undo=True) for a, b in zip(after[1:], before[1:])]
         self.assertEqual(self.client.patch(self.url, json=dict(changes=undo)).status_code, 200)
         self.assertEqual([e['vehicle_id'] for e in read_history(self.store)], [e['vehicle_id'] for e in before])

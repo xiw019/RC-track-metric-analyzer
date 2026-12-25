@@ -13,7 +13,7 @@ import { checkFeedback } from "./feedback.browser.mjs";
 import { checkSparseReplay } from "./sparseReplay.browser.mjs";
 import { checkCorrection, checkReviewReadiness } from "./correction.browser.mjs";
 import { checkSelectionScan, checkFirstScan } from "./selectionScan.browser.mjs";
-import { checkDesk } from "./desk.browser.mjs";
+import { checkDesk, deskLap } from "./desk.browser.mjs";
 import { checkSavedReport } from "./savedReport.browser.mjs";
 import { checkLibraryReuse, checkRunReturn } from "./runReturn.browser.mjs";
 import { checkStartup, checkStartupReload } from "./startup.browser.mjs";
@@ -162,7 +162,7 @@ try {
   await shared.locator(".runLaps section button").first().click();
   await shared.locator(".runPath path").waitFor();
   await shared.getByText("Back to replay").click();
-  assert.equal(await frame.locator(".overviewTables input:checked").count(), 2);
+  assert.equal(await frame.locator(".metricLaps input:checked").count(), 2);
   await frame.locator("#primary button").last().click();
   assert.equal(await frame.locator("#slider").inputValue(), "200");
   await frame.locator("#primary button").first().click();
@@ -170,6 +170,29 @@ try {
     (result.cars[0].laps[0].start_time + 1) * result.video.fps,
   );
   await frame.locator("#slider").fill(String(atFrame));
+  // The desk and Run data show the values of one server read.
+  async function checkMetrics() {
+    const panel = frame.locator(".trackMetrics");
+    const [session] = await (await page.request.get(origin + "/api/activities")).json();
+    const read = await page.request.get(origin
+      + `/api/activities/${session.id}/runs/${session.runs[0].id}/metrics?source=${result.video.id}`);
+    const { vehicles: [car] } = await read.json();
+    const row = panel.locator(".runSummary tbody tr");
+    const cells = await row.locator("td").allInnerTexts();
+    assert.equal(cells[4], car.average.toFixed(3));
+    assert.equal(cells[10], car.peak_g.toFixed(2));
+    const at = Number(await frame.locator("#slider").inputValue());
+    const sample = result.cars[0].samples[at];
+    const elapsed = at / result.video.fps - result.cars[0].laps[0].start_time;
+    const now = await panel.locator(".metricNow tbody td").allInnerTexts();
+    assert.deepEqual(now.slice(1), ["1", elapsed.toFixed(3), sample.speed.toFixed(1), ...[sample.accel, sample.g_long, sample.g_lat,
+      sample.g_total].map((value) => value.toFixed(2))]);
+    await frame.getByRole("button", { name: "Run data", exact: true }).click();
+    const shared = page.locator(".replayInsights .runSummary tbody tr");
+    await shared.waitFor();
+    assert.deepEqual(await shared.locator("td").allInnerTexts(), cells);
+    await page.locator(".replayInsights").getByText("Back to replay").click();
+  }
   const rereads = [];
   const watchReport = (request) => {
     if (/\/(results|editor)$/.test(request.url())) rereads.push(request.url());
@@ -177,19 +200,22 @@ try {
   page.on("request", watchReport);
   await frame.getByRole("button", { name: "Tracking", exact: true }).click();
   await page.getByRole("button", { name: "Analysis report", exact: true }).click();
-  await frame.locator("#lap0_0").waitFor();
+  await frame.locator(deskLap(1)).waitFor();
   page.off("request", watchReport);
   assert.deepEqual(rereads, []);
   assert.equal(await frame.locator("#slider").inputValue(), String(atFrame));
-  assert.equal(await frame.locator(".overviewTables input:checked").count(), 2);
-  await frame.locator("#jump0").click();
+  assert.equal(await frame.locator(".metricLaps input:checked").count(), 2);
+  await checkMetrics();
+  // Without a selection, Lap Analysis opens the lap at the playhead at the same moment.
+  await frame.getByRole("button", { name: "Clear", exact: true }).click();
+  await frame.locator("#primary button").last().click();
   assert.match(await frame.locator("#elapsed").textContent(), /^1\.0/);
   await frame.locator("#primary button").first().click();
-  await frame.locator("#lap0_1 button").press("Enter");
+  await frame.locator(deskLap(2) + " button").press("Enter");
   await frame.locator("#focusA").waitFor();
   assert.match(await frame.locator("#focusA + .tag").textContent(), /L2/);
   await frame.locator("#primary button").first().click();
-  await frame.locator("#lap0_0 td").nth(2).click();
+  await frame.locator(deskLap(1) + " button").click();
   await frame.locator("#focusA").waitFor();
   assert.equal(await frame.locator("#focusB").count(), 0);
   await frame.locator(".rowpick input").nth(1).check();
@@ -231,7 +257,7 @@ try {
   await frame.getByRole("button", { name: "English", exact: true }).waitFor();
   await page.reload();
   await openRun();
-  await frame.locator("#lap0_0").waitFor();
+  await frame.locator(deskLap(1)).waitFor();
   await frame.getByRole("button", { name: "English", exact: true }).waitFor();
   assert.equal(await page.locator("[data-analysis-desk]").count(), 1);
   // A mapped Run raises no track alert.

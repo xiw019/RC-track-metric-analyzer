@@ -1,4 +1,4 @@
-import { seconds } from "../lapStats";
+import { num } from "../format";
 import { timingNote } from "./CameraBoard";
 import {
   colors,
@@ -26,16 +26,16 @@ function CarTimes({ car, color }: { car: LiveCar; color: string }) {
       <small>Last lap</small>
       <strong className="liveLast">
         {last?.estimated && "≈ "}
-        {seconds(last?.time)}
+        {num(last?.time)}
       </strong>
       <dl>
         <div>
           <dt>Current lap</dt>
-          <dd>{seconds(car.current, 1)}</dd>
+          <dd>{num(car.current, 1)}</dd>
         </div>
         <div>
           <dt>Best lap</dt>
-          <dd className="liveBest">{seconds(car.best)}</dd>
+          <dd className="liveBest">{num(car.best)}</dd>
         </div>
       </dl>
       {car.review && <small className="liveWarn">Check identity</small>}

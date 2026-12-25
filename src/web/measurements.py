@@ -106,15 +106,6 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | GroundMot
         car['laps'] = [asdict(lap) for lap in laps]
     output['chrono'] = metrics.analyse_race(output['cars'], fps, distances)
     for car in output['cars']:
-        summary = car['summary'] = output['chrono']['cars'][str(car['id'])].pop('summary')
-        best = min(car['laps'], key=lambda lap: lap['lap_time'], default=None)
-        # Read by the current desk. The stored record is car['summary'], and both give the held peak.
-        car['stats'] = dict(top_speed=summary['peak_speed'],
-                            best_lap_number=best['lap_number'] if best else None,
-                            best_lap_time=best['lap_time'] if best else None,
-                            best_lap_estimated=best['estimated'] if best else None,
-                            average_speed=summary['average_speed'],
-                            measured_distance=summary['distance'],
-                            observed_fraction=summary['observed'])
+        car['summary'] = output['chrono']['cars'][str(car['id'])].pop('summary')
     output['calibration'] = cal.model_dump() if cal else None
     return output

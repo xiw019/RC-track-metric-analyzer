@@ -72,7 +72,6 @@
   border-color: var(--grid-mark);
   background: var(--raised);
 }
-.runSummary,
 .runDetails,
 .liveNotice {
   background: var(--panel);
@@ -80,33 +79,9 @@
   padding: 16px;
   border-radius: var(--panel-radius);
 }
-.runSummary {
-  overflow: auto;
-}
-.runSummary table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.runSummary :is(th, td) {
-  text-align: right;
-  white-space: nowrap;
-  padding: 10px;
-  border-bottom: 1px solid var(--line);
-}
-.runSummary :is(th, td):first-child {
-  text-align: left;
-}
-.runSummary th,
-.runSummary small,
 .runLegend small {
   color: var(--muted);
   font-weight: normal;
-}
-.runSummary small {
-  margin-left: 10px;
-}
-.runBest {
-  color: var(--positive);
 }
 .runDetails {
   display: grid;

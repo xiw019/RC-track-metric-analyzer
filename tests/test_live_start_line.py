@@ -53,7 +53,7 @@ class StartLineTests(unittest.TestCase):
 
     def metrics(self):
         self.store.flush()
-        return run_metrics(self.ws, self.key, self.store.run.id, service=None)
+        return run_metrics(self.ws, self.key, self.store.run.id, service=None)[1]
 
     def times(self):
         return [lap['duration'] for lap in self.metrics()['laps']]

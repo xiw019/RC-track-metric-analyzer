@@ -1,5 +1,6 @@
 import type { Choice, Track } from "./LiveMetric";
 import type { TrackState } from "../TrackNotice";
+import type { Now } from "../analysis/metrics";
 import type { Car, Point } from "../types";
 export type { Point } from "../types";
 export type Box = Car["bbox"];
@@ -57,6 +58,8 @@ export type Status = {
   /** The system chose the finish line that times the laps. */
   finish_default?: boolean;
   cars: LiveCar[];
+  /** The live reading of each car on track. */
+  now?: Now[];
   unlinked_clips?: string[];
   tracking: boolean;
   error: string;

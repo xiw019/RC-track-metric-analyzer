@@ -21,6 +21,10 @@ from src.web.schemas import Calibration, TimingLine
 GATE = ((20., 20.), (30., 20.))
 
 
+def fastest(car):
+    return min(car['laps'], key=lambda lap: lap['lap_time'])
+
+
 def circuit():
     # Pass the finite gate on frames 3, 43 and 73. The return side of the loop
     # crosses the infinite line outside the segment. The second lap is faster.
@@ -45,7 +49,7 @@ class TimingTests(unittest.TestCase):
                                    rtol=0, atol=1e-6)
         rows = [dict(frame=i, x=x, y=y, observed=True) for i, (x, y) in enumerate(cal.points)]
         car, = analyse(dict(video=dict(fps=2), cars=[dict(id=1, samples=rows)]), cal)['cars']
-        self.assertAlmostEqual(car['stats']['measured_distance'], 10.)
+        self.assertAlmostEqual(car['summary']['distance'], 10.)
         self.assertAlmostEqual(car['samples'][1]['speed'], 28.8)  # 4 metres in half a second.
         with self.assertRaisesRegex(ValueError, 'four distinct corners'):
             matrix_for(Calibration(points=[(0,0), (1,1), (2,2), (3,3)], width=4, height=2))
@@ -92,7 +96,7 @@ class TimingTests(unittest.TestCase):
                     result = client.get(url+'/results').json()
                     self.assertEqual(view['image'], result['bird']['image'])
                     self.assertEqual([len(c['laps']) for c in result['cars']], [2,1])
-                    self.assertEqual([c['stats']['best_lap_number'] for c in result['cars']], [2,1])
+                    self.assertEqual([fastest(c)['lap_number'] for c in result['cars']], [2,1])
                     for bad in ([[x,y]], [[x,y],[x,y]], [[x,y],[x+100,y]]):
                         self.assertEqual(client.put(endpoint, json=body | dict(finish=bad)).status_code, 422)
                     self.assertEqual(client.get(url).json()['calibration'], saved.json())
@@ -135,8 +139,8 @@ class TimingTests(unittest.TestCase):
                 board = client.get(f'/api/activities/{session}/standings').raise_for_status().json()
                 self.assertEqual([(row['name'], len(row['laps'])) for row in board['entries']],
                                  [('#1', 2), ('#6', 1)])
-                self.assertEqual([c['stats']['best_lap_number'] for c in result['cars']], [2, 1])
-                self.assertIsNone(result['cars'][0]['stats']['measured_distance'])
+                self.assertEqual([fastest(c)['lap_number'] for c in result['cars']], [2, 1])
+                self.assertIsNone(result['cars'][0]['summary']['distance'])
                 self.assertTrue(all(s['speed'] is None for c in result['cars'] for s in c['samples']))
                 self.assertEqual(client.put(url+'/timing', json={'finish': []}).status_code, 200)
                 self.assertFalse(client.get(url+'/results').json()['cars'][0]['laps'])
@@ -248,9 +252,9 @@ class TimingTests(unittest.TestCase):
         rows[73].update(state='lost', observed=False)
         car, = analyse(dict(video=dict(fps=30), cars=[dict(id=1,samples=rows)]),
                        gate_calibration())['cars']
-        self.assertEqual(car['stats']['best_lap_number'], 2)
-        self.assertTrue(car['stats']['best_lap_estimated'])
-        self.assertAlmostEqual(car['stats']['best_lap_time'], 1.)
+        self.assertEqual(fastest(car)['lap_number'], 2)
+        self.assertTrue(fastest(car)['estimated'])
+        self.assertAlmostEqual(car['summary']['best'], 1.)
         self.assertIsNone(car['samples'][73]['world'])
         self.assertIsNone(car['samples'][73]['speed'])
         self.assertIsNone(car['samples'][73]['g_total'])
@@ -271,14 +275,13 @@ class TimingTests(unittest.TestCase):
                                               dict(id=2,samples=circuit()[:25])])
         raw['cars'][0]['samples'][50]['observed'] = False
         first, other = analyse(raw, gate_calibration())['cars']
-        self.assertEqual(first['stats']['best_lap_number'], 2)
-        self.assertFalse(first['stats']['best_lap_estimated'])
-        self.assertAlmostEqual(first['stats']['best_lap_time'], 1.)
+        self.assertEqual(fastest(first)['lap_number'], 2)
+        self.assertFalse(fastest(first)['estimated'])
+        self.assertAlmostEqual(first['summary']['best'], 1.)
         self.assertTrue(first['laps'][1]['has_gaps'])
         self.assertIsNone(first['samples'][50]['speed'])
         self.assertIsNone(first['samples'][51]['speed'])
-        self.assertIsNone(other['stats']['best_lap_time'])
-        self.assertIsNone(other['stats']['best_lap_number'])
+        self.assertEqual((other['summary']['laps'], other['summary']['best']), (0, None))
         self.assertFalse(analyse(raw, None)['cars'][0]['laps'])
 
     def test_csv_assigns_shared_crossing_to_next_lap_and_omits_partial_laps(self):

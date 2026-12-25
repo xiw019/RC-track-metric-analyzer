@@ -44,7 +44,7 @@ export function speedTicks(max: number, unit: SpeedUnit) {
 export function speedCeiling(cars: ResultCar[]) {
   let peak: number | null = null;
   for (const car of cars) {
-    const top = car.stats.top_speed;
+    const top = car.summary.peak_speed;
     if (isSpeed(top)) peak = Math.max(peak ?? 0, top);
   }
   return peak == null ? null : Math.max(3, Math.ceil(peak / 3) * 3);

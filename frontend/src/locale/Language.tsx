@@ -30,7 +30,8 @@ function syncLanguageButton(node: Element) {
 }
 // Text inside translate="no" belongs to React, including generated car numbers.
 export function useTranslation(text: string) {
-  return useSyncExternalStore(subscribe, () => tr(text));
+  const read = () => tr(text);
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 export function LanguageSwitch() {

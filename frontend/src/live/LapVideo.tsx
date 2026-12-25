@@ -1,4 +1,4 @@
-import { seconds as formatSeconds } from "../lapStats";
+import { num as formatSeconds } from "../format";
 import {
   useEffect,
   useState,

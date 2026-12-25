@@ -18,8 +18,8 @@ class PracticeVideoTests(VehicleLibraryCase):
         super().setUp()
         self.run, self.stint, self.car = self.add(10.5)  # One lap from 10.5 to 13.5.
         self.practice = '/api/practice/' + self.store.session
-        self.summary = f'{self.practice}/runs/{self.run}'
-        self.video = f'{self.summary}/laps/{self.stint}/1/video'
+        self.metrics = f'/api/activities/{self.store.session}/runs/{self.run}/metrics'
+        self.video = f'{self.practice}/runs/{self.run}/laps/{self.stint}/1/video'
         self.catalogue = self.workspace.catalogue
 
     def clips(self, start, count=1, *, run=None):
@@ -183,9 +183,11 @@ class PracticeVideoTests(VehicleLibraryCase):
         journal = self.client.get(self.url).raise_for_status().json()['entries']
         self.assertEqual([row['vehicle'] for row in reply.json()['entries']], [target, target])
         self.assertEqual([row['vehicle'] for row in journal], [target, target])
-        summary = self.client.get(self.summary).json()
-        self.assertEqual([row['vehicle'] for row in summary['entries']], [target, target])
+        metrics = self.client.get(self.metrics).json()
+        self.assertEqual([row['vehicle'] for row in metrics['cars']], [target, target])
+        vehicle, = metrics['vehicles']
+        self.assertEqual((vehicle['cars'], vehicle['laps']), ([row['id'] for row in journal], 2))
         laps = [(row['id'], lap['number'], lap['duration']) for row in journal for lap in row['laps']]
-        self.assertEqual([(lap['stint'], lap['number'], lap['duration']) for lap in summary['laps']], laps)
+        self.assertEqual([(lap['car'], lap['number'], lap['duration']) for lap in metrics['laps']], laps)
         self.assertEqual(len(laps), 2)
         self.assertEqual(self.manifest(), before)

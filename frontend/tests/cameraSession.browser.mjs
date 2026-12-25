@@ -36,7 +36,7 @@ export async function checkCameraSession(page, origin) {
       path === "/api/live/devices" ||
       path.includes("/videos/") ||
       (path.includes("/runs/") &&
-        path !== `/api/practice/${owner.id}/runs/${run.id}`)
+        path !== `/api/activities/${owner.id}/runs/${run.id}/metrics`)
     )
       unexpected.push([req.method(), path]);
   });

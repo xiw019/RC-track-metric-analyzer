@@ -668,7 +668,7 @@ class ReportReopenTests(unittest.TestCase):
         self.assertEqual(self.read(self.online)['cars'][0]['name'], 'Amber')
 
     def test_new_calibration_requires_new_geometry_and_changes_distance(self):
-        original = self.read(self.online)['cars'][0]['stats']['measured_distance']
+        original = self.read(self.online)['cars'][0]['summary']['distance']
         self.assertEqual(self.read(self.saved)['calibration']['width'], 6)
         cal = self.recording().setup().calibration
         save_setup(self.store, 'local', self.link, calibration=cal.model_copy(update=dict(width=7)))
@@ -678,7 +678,7 @@ class ReportReopenTests(unittest.TestCase):
         for url in (self.online, self.saved):
             result = self.read(url)
             self.assertEqual(result['calibration']['width'], 7)
-            self.assertGreater(result['cars'][0]['stats']['measured_distance'], original)
+            self.assertGreater(result['cars'][0]['summary']['distance'], original)
         self.assertTrue(self.recording().snapshot().published)
 
     def test_warm_online_read_repairs_missing_preview_and_damaged_saved_geometry(self):

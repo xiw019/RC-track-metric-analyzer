@@ -13,6 +13,7 @@ Nothing here reads a database, a request or a video.
 from __future__ import annotations
 
 from collections import deque
+from itertools import groupby
 import math
 
 import cv2
@@ -166,24 +167,17 @@ def held(values, frames, fps):
     return best
 
 
-def lap_stats(times):
+def _lap_values(times):
     """The average is the clean average. It leaves out laps slower than CLEAN times the median."""
     if not times:
-        return None
+        return {}
     t = np.array(times, float)
-    median = float(np.median(t))
-    clean = t < median * CLEAN
-    good = t[clean]
-    ordered = np.sort(t)
-    runs = [float(t[i:i + 3].sum()) for i in range(len(t) - 2)]
+    good = t[t < float(np.median(t)) * CLEAN]
     return dict(
+        last=float(t[-1]),
         best=float(t.min()),
         average=float(good.mean()) if len(good) else None,
-        best5=float(ordered[:5].mean()) if len(t) >= 5 else None,
-        best3_run=min(runs) if runs else None,
         consistency=float(100 * (1 - good.std(ddof=1) / good.mean())) if len(good) >= 3 else None,
-        clean=[bool(c) for c in clean],
-        laps=len(t),
     )
 
 
@@ -204,13 +198,36 @@ def car_summary(durations, motion=None, ideal=None):
     A Live capture passes only durations. A recording adds motion_summary and,
     when laps could be aligned by distance, the ideal lap.
     """
-    stats = lap_stats(durations) or {}
-    summary = dict.fromkeys(SUMMARY)
-    summary.update(laps=len(durations), last=float(durations[-1]) if durations else None,
-                   best=stats.get('best'), average=stats.get('average'),
-                   consistency=stats.get('consistency'), ideal=ideal)
-    summary.update(motion or {})
-    return summary
+    return dict(dict.fromkeys(SUMMARY), laps=len(durations), ideal=ideal, **_lap_values(durations), **(motion or {}))
+
+
+def vehicle_summaries(cars):
+    """One record per vehicle across its Stints or recorded tracks, which join in row order.
+
+    A vehicle with one row keeps that stored record. For several rows, a peak is the
+    highest and the distance is the sum. The stored records do not hold the sample
+    counts that a joined average speed or observed share needs, so those are None.
+    """
+    grouped = {}
+    for car in cars:
+        grouped.setdefault(car['vehicle_id'], []).append(car)
+    return [dict(vehicle_id=key, cars=[car['id'] for car in rows],
+                 **(rows[0]['summary'] if len(rows) == 1 else _joined(rows))) for key, rows in grouped.items()]
+
+
+def _joined(rows):
+    # Two tracks of one recording can be stored out of driving order.
+    laps = [lap for _, run in groupby(rows, key=lambda row: row['run'])
+            for lap in sorted((lap for row in run for lap in row['laps']), key=lambda lap: lap['at'])]
+    found = {name: [row['summary'][name] for row in rows if row['summary'][name] is not None]
+             for name in ('peak_speed', 'peak_g', 'distance')}
+    motion = dict(peak_speed=max(found['peak_speed'], default=None), peak_g=max(found['peak_g'], default=None),
+                  distance=sum(found['distance']) if found['distance'] else None)
+    # Sector times share their cuts only within one recording.
+    splits = [lap['sectors'] for lap in laps if lap.get('sectors')]
+    if len({row.get('link') for row in rows}) > 1:
+        splits = []
+    return car_summary([lap['duration'] for lap in laps], motion, sum(map(min, zip(*splits))) if splits else None)
 
 
 def _smooth(values, size):
@@ -266,9 +283,6 @@ def analyse_race(cars, fps, distances=None):
         summary = car_summary(times, motion_summary(car['samples'], fps, distances and distances.get(car['id'])))
         out['cars'][str(car['id'])] = dict(
             summary=summary,
-            stats=lap_stats(times),
-            top_speed=summary['peak_speed'],
-            max_g=summary['peak_g'],
             laps={},
         )
     _track(cars, fps, out)
@@ -317,24 +331,14 @@ def _track(cars, fps, out):
         )
     if not laps:
         return
-    corners = _corners(laps, grid, ref)
-    out.update(length=length, sectors=cuts, distance=sample_at.tolist(),
+    out.update(length=length,
                path=ref[np.minimum(len(ref) - 1, np.round(sample_at / STEP).astype(int))].tolist(),
-               corners=[dict(name=f'T{n + 1}', distance=float(grid[apex]), start=float(grid[start]),
-                             world=ref[apex].tolist()) for n, (start, apex) in enumerate(corners)])
+               corners=[dict(name=f'T{n + 1}', distance=float(grid[apex]), world=ref[apex].tolist())
+                        for n, apex in enumerate(_corners(laps, grid))])
     for (car_id, number), lap in laps.items():
-        brakes = []
-        for start, apex in corners:
-            lo, hi = max(0, start - 25), min(len(grid) - 1, apex + 12)
-            slowest = lo + int(np.argmin(lap['v'][lo:hi]))
-            fastest = lo + int(np.argmax(lap['v'][lo:slowest + 1])) if slowest > lo else lo
-            hard = np.flatnonzero(lap['a'][fastest:slowest + 1] < BRAKING)
-            point = fastest + int(hard[0]) if len(hard) else fastest
-            brakes.append(dict(before=float(grid[apex] - grid[point]), min_speed=float(lap['v'][slowest]),
-                               world=ref[point].tolist()))
         out['cars'][str(car_id)]['laps'][str(number)] = dict(
             sectors=lap['sectors'], time=[round(float(x), 4) for x in lap['time']],
-            speed=[round(float(x), 2) for x in lap['speed']], brakes=brakes)
+            speed=[round(float(x), 2) for x in lap['speed']])
     for car in out['cars'].values():
         rows = list(car['laps'].values())
         if rows:
@@ -345,7 +349,7 @@ def _track(cars, fps, out):
             car['summary']['ideal'] = car['ideal']['time']
 
 
-def _corners(laps, grid, ref):
+def _corners(laps, grid):
     """Braking zones shared by all cars, found from the average clean lap."""
     times = np.array([l['lap']['lap_time'] for l in laps.values()])
     median = np.median(times)
@@ -354,12 +358,13 @@ def _corners(laps, grid, ref):
     a = np.mean([l['a'] for l in clean], 0)
     zone = a < BRAKING
     edges = np.flatnonzero(np.diff(np.r_[0, zone.astype(int), 0]))
-    found = []
+    found, last = [], -10
     for start, end in zip(edges[::2], edges[1::2]):
         if end - start < 8:
             continue
         apex = start + int(np.argmin(v[start:min(len(v), end + 20)]))
-        if found and start - found[-1][1] < 10:
+        if start - last < 10:
             continue
-        found.append((int(start), int(apex)))
+        last = apex
+        found.append(apex)
     return found

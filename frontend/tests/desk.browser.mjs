@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 
 // Run against an isolated library whose first Run has two comparable laps.
 // The caller owns the Playwright browser, login, artifacts and test data.
+// The metrics panel names a lap by source, analysis, track and lap number.
+export const deskLap = (number) => `.metricLaps [data-lap$="/7/${number}"]`;
+
 export async function checkDesk(page, capture = async () => {}) {
   const frame = page.locator("[data-analysis-desk]");
   const get = (selector) => frame.locator(selector);
@@ -15,15 +18,15 @@ export async function checkDesk(page, capture = async () => {}) {
     );
     await page.waitForTimeout(350);
   };
-  await get("#lap0_0").waitFor({ timeout: 45000 });
+  await get(deskLap(1)).waitFor({ timeout: 45000 });
   assert.equal(await page.locator("iframe").count(), 0);
   assert.ok(await frame.evaluate((host) =>
     host.shadowRoot?.getElementById("app")?.ownerDocument === document &&
     !("desk" in window) && !("mountDesk" in window),
   ));
   assert.equal(await get("#primary button").count(), 2);
-  await get("#lap0_0 input").check();
-  await get(".overviewTables input").nth(1).check();
+  await get(deskLap(1) + " input").check();
+  await get(".metricLaps input").nth(1).check();
   const requests = [];
   const listen = (request) => {
     if (request.method() !== "GET" && request.url().includes("/api/"))
@@ -121,7 +124,7 @@ export async function checkDesk(page, capture = async () => {}) {
       await video.dispose();
     }
     await page.locator(".actRun .actOpen").first().click();
-    await get("#lap0_0").waitFor();
+    await get(deskLap(1)).waitFor();
     // A remount must install exactly one keyboard handler.
     await get("#slider").fill("100");
     await get("#play").press("ArrowRight");

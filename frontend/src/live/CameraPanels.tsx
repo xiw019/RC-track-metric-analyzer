@@ -1,4 +1,4 @@
-import { seconds } from "../lapStats";
+import { num } from "../format";
 import { useState, type ReactNode } from "react";
 import { Copy, Radio, Square } from "lucide-react";
 import {
@@ -164,7 +164,7 @@ export function CameraBar(props: BarProps) {
               <span>{Math.round(status.fps ?? 0)}</span> fps ·{" "}
             </>
           )}
-          <time>{seconds(status.seconds, 0)}</time> s
+          <time>{num(status.seconds, 0)}</time> s
         </small>
       )}
       {status.run_id && (

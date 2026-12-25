@@ -1,15 +1,14 @@
 import { vehicleLabel } from "../../VehicleOptions";
 import { useLayoutEffect, type ReactNode } from "react";
 import { useModalDialog } from "../../useModalDialog";
-import { seconds } from "../../lapStats";
+import { num } from "../../format";
 import StintEditor from "../../live/StintEditor";
 import { useVehicleLibrary } from "../../live/useVehicleLibrary";
-import type { Library } from "../../live/vehicleChanges";
-import type { Lap } from "./runRows";
+import type { RunLap } from "../metrics";
 import { useRunWrite } from "./runWrite";
 
 export function LapIdentity({ lap, children, close }: {
-  lap: Lap;
+  lap: RunLap;
   children: ReactNode;
   close: () => void;
 }) {
@@ -27,7 +26,7 @@ export function LapIdentity({ lap, children, close }: {
     <dialog ref={modal} className="guide lapReview" aria-labelledby="reviewLap"
       onCancel={(e) => { e.preventDefault(); if (!saving) close(); }}>
       <h2 id="reviewLap">Review identity</h2>
-      <strong translate="no">{vehicleLabel(lap.label)} · {lap.number} · {seconds(lap.duration)} s</strong>
+      <strong translate="no">{vehicleLabel(lap.label)} · {lap.ordinal} · {num(lap.duration)} s</strong>
       <div className="recordedAssignments">{children}</div>
       {saving && <span role="status">Saving…</span>}
       <button onClick={close} disabled={saving}>Close</button>
@@ -35,13 +34,13 @@ export function LapIdentity({ lap, children, close }: {
   );
 }
 
-export function StintReview({ sessionId, runId, stint, regroup }: {
+export function StintReview({ sessionId, runId, stint, saved }: {
   sessionId: string;
   runId: string;
   stint: string;
-  regroup: (data: Library) => void;
+  saved: () => void;
 }) {
-  const library = useVehicleLibrary(sessionId, regroup);
+  const library = useVehicleLibrary(sessionId, saved);
   const { entries, busy, error, refresh, ready, undo, notice } = library;
   if (error) return <div role="alert">
     <span>{error}</span> <button autoFocus disabled={busy} onClick={refresh}>Refresh library</button>

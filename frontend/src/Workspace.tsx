@@ -73,7 +73,7 @@ import Settings, {
 import { usePreferences } from "./flow/preferences";
 import { CarPicker, FinishWhileTracking, TrackFromAbove } from "./flow/Flow";
 
-import { requestConflict, setupChanged, tracksChanged, tracksVersion } from "./library/recording";
+import { requestConflict, reportRevision, setupChanged, tracksChanged } from "./library/recording";
 import CalibrationPanel from "./calibration/CalibrationPanel";
 import { AnalysisDesk } from "./editorViews";
 import type { ExportKind } from "./analysis/workbench/ReportView";
@@ -199,7 +199,7 @@ export default function Workspace({
     const { refreshed } = await calibration.saveFinish(view, points);
     if (result && !job) openAnalysis();
     if (result && !refreshed) return;
-    if (!points.length) return feedback.notify("Finish line cleared.");
+    if (!points.length) return feedback.notify("Finish line cleared. Studio chooses the line.");
     feedback.notify(result ? "Finish line saved. Lap times updated for all cars." : "Finish line saved.");
   }
 
@@ -401,7 +401,7 @@ export default function Workspace({
       if (!calibration.lineOnly) return applyCalibration(cal);
       const { data: { finish } } = await calibration.saveTiming();
       leaveCalibration();
-      feedback.notify(finish.length ? "Finish line saved." : "Finish line cleared.");
+      feedback.notify(finish.length ? "Finish line saved." : "Finish line cleared. Studio chooses the line.");
     });
   const inspect = (candidate: Cal) =>
     task(async () => setDialog({ kind: "inspect", data: await inspectGrid(source, candidate) }));
@@ -440,7 +440,7 @@ export default function Workspace({
     return recordingSession(
       v,
       result,
-      result?.[tracksVersion],
+      result ? reportRevision(result) : undefined,
       { sessionId: source.sessionId, runId: source.runId, linkId: source.id },
     );
   }, [editing, reportStale, v, result, source]);
@@ -469,7 +469,7 @@ export default function Workspace({
         ? `50 cm tiles, ${saved.tile_points.length} corners matched`
         : "Measured from four marked corners"
       : "Not mapped yet",
-    finish: hasLine ? "Set. Lap times use it" : "Not set yet",
+    finish: hasLine ? "Set. Lap times use it" : result?.finish.default ? "Automatic. Lap times use it" : "Not set yet",
     limits: saved.drive_mask?.outer.length
       ? "On. Anything off the track is ignored"
       : "Ignore anything off the track",

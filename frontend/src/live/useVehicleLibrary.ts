@@ -22,11 +22,11 @@ type IdentityDraft = {
   newShell: boolean;
 };
 
-const empty: Library = { entries: [], identities: [] };
+const empty: Library = { entries: [], identities: [], vehicles: [] };
 export type VehicleLibrary = ReturnType<typeof useVehicleLibrary>;
-export function useVehicleLibrary(session: string, regroup?: (data: Library) => void) {
+export function useVehicleLibrary(session: string, saved?: () => void) {
   const path = "/practice/" + session;
-  const [requested, requestDetails] = useState(!!regroup);
+  const [requested, requestDetails] = useState(!!saved);
   const [undo, setUndo] = useState<ReturnType<typeof undoChanges>>([]);
   const [filter, setFilter] = useState("");
   const [notice, setNotice] = useState("");
@@ -43,7 +43,7 @@ export function useVehicleLibrary(session: string, regroup?: (data: Library) => 
     (next, method) => {
       if ("stints" in next) return;
       if (method === "GET" || method === "PATCH") {
-        regroup?.(next);
+        saved?.();
         filterBy("");
         if (method === "GET") setUndo([]);
       } else {
@@ -121,7 +121,7 @@ export function useVehicleLibrary(session: string, regroup?: (data: Library) => 
     if (busy || !draft?.name.trim()) return;
     const { car, name, crossSession } = draft;
     setNotice("");
-    const saved = await save("POST", {
+    const named = await save("POST", {
       vehicle: car?.id ?? null,
       previous: car?.name ?? "",
       previous_cross_session: car?.cross_session,
@@ -130,9 +130,9 @@ export function useVehicleLibrary(session: string, regroup?: (data: Library) => 
       name: name.trim(),
       cross_session: crossSession,
     });
-    if (!saved) return;
+    if (!named) return;
     setDraft(undefined);
-    if (matchesRevisions(saved.entries, selected)) {
+    if (matchesRevisions(named.entries, selected)) {
       setNotice("Identity saved.");
     } else {
       filterBy("");

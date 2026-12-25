@@ -1,3 +1,4 @@
+import type { Summary } from "./analysis/metrics";
 export type Point = [number, number];
 export type BirdProjection = {
   planeKey: string;
@@ -113,50 +114,29 @@ export type Lap = {
 export type ResultCar = Car & {
   samples: Sample[];
   laps: Lap[];
-  stats: {
-    best_lap_time?: number | null;
-    best_lap_number?: number | null;
-    best_lap_estimated?: boolean | null;
-    top_speed: number | null;
-    average_speed: number | null;
-    measured_distance: number | null;
-    observed_fraction: number;
-  };
-};
-type LapStats = {
-  best: number;
-  average: number | null;
-  best5: number | null;
-  best3_run: number | null;
-  consistency: number | null;
-  clean: boolean[];
-  laps: number;
+  summary: Summary;
 };
 export type LapTrace = {
   sectors: number[];
   time: number[];
   speed: number[];
-  brakes: { before: number; min_speed: number; world: Point }[];
 };
 export type CarChrono = {
-  stats: LapStats | null;
-  top_speed: number | null;
-  max_g: number | null;
   laps: Record<string, LapTrace>;
   ideal?: { time: number; sectors: { time: number; lap: number }[] };
 };
 export type Chrono = {
   cars: Record<string, CarChrono>;
   length?: number;
-  sectors?: number[];
-  distance?: number[];
   path?: Point[];
-  corners?: { name: string; distance: number; start: number; world: Point }[];
+  corners?: { name: string; distance: number; world: Point }[];
 };
 export type Result = {
   video: { id: string };
   chrono?: Chrono;
   timing?: Pick<Cal, "finish" | "finish_reference"> | null;
+  /** The line that timed the laps. world is in floor metres. */
+  finish: { placed: boolean; default: boolean; world: Point[] | null };
   bird?: BirdProjection;
   bird_error?: string;
   engine?: string;

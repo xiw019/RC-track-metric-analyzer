@@ -1,5 +1,5 @@
 import { matchesRevisions } from "../src/vehicleSelection.ts";
-import { seconds } from "../src/lapStats.ts";
+import { num } from "../src/format.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -21,6 +21,15 @@ const stint = (id, changes = {}) => ({
   laps: [],
   ...changes,
 });
+
+// The server joins the lap values of a vehicle. The client adds only its cover photo.
+function library(entries) {
+  const vehicles = [...new Set(entries.map((row) => row.vehicle_id))].map((vehicle_id) => {
+    const laps = entries.flatMap((row) => row.vehicle_id === vehicle_id ? row.laps : []);
+    return { vehicle_id, laps: laps.length, best: laps.length ? Math.min(...laps.map((lap) => lap.duration)) : null };
+  });
+  return indexLibrary({ entries, identities: [], vehicles });
+}
 
 test("batch moves skip active and already assigned cars and keep fresh identities explicit", () => {
   const rows = [
@@ -119,8 +128,9 @@ test("lap summary uses the first photo and best lap across every stint for a car
     stint("b", { photo: "video", laps: [{ duration: 3 }, { duration: 8 }] }),
     stint("c", { vehicle_id: "red" }),
   ];
-  const { groups } = indexLibrary({ entries, identities: [] });
-  assert.deepEqual(groups.get("blue"), { cover: entries[0], laps: 3, best: 3 });
+  const { groups } = library(entries);
+  const { cover, laps, best } = groups.get("blue");
+  assert.deepEqual({ cover, laps, best }, { cover: entries[0], laps: 3, best: 3 });
   assert.equal(groups.get("red").laps, 0);
 });
 
@@ -128,9 +138,9 @@ test("previous shells keep lap totals without supplying a cover or training phot
   const old = stint("old", { photo: "saved", previous_shell: true, laps: [{ duration: 3 }] });
   const current = stint("new", { photo: "video", can_learn: true, laps: [{ duration: 6 }] });
   const group = (...entries) =>
-    indexLibrary({ entries, identities: [] }).groups.get("blue");
+    library(entries).groups.get("blue");
   assert.equal(group(old).cover, undefined);
-  assert.deepEqual(group(old, current), { cover: current, laps: 2, best: 3 });
+  assert.deepEqual(group(old, current), { vehicle_id: "blue", cover: current, laps: 2, best: 3 });
   assert.deepEqual(group(current, old), group(old, current));
   assert.deepEqual(feedbackChanges([old, current], true), feedbackChanges([current], true));
   assert.equal(assignments([old], "red").length, 1);
@@ -141,8 +151,8 @@ test("a deleted photo cannot become the cover or erase laps", () => {
   const preview = stint("preview", { photo: "video" });
   const first = stint("first", { photo: "saved" });
   const last = stint("last", { photo: "saved" });
-  const group = (...entries) => indexLibrary({ entries, identities: [] }).groups.get("blue");
-  assert.deepEqual(group(deleted), { laps: 1, best: 5, cover: undefined });
+  const group = (...entries) => library(entries).groups.get("blue");
+  assert.deepEqual(group(deleted), { vehicle_id: "blue", laps: 1, best: 5, cover: undefined });
   assert.equal(group(deleted, preview).cover, preview);
   assert.equal(group(preview, deleted, first, last).cover, first);
   assert.equal(assignments([deleted], "red").length, 1);
@@ -151,33 +161,30 @@ test("a deleted photo cannot become the cover or erase laps", () => {
 test("a stint without a photo candidate keeps its laps and cannot mask a video cover", () => {
   const absent = stint("absent", { laps: [{ duration: 3 }] });
   const video = stint("video", { photo: "video" });
-  const group = (...entries) => indexLibrary({ entries, identities: [] }).groups.get("blue");
-  assert.deepEqual(group(absent), { laps: 1, best: 3, cover: undefined });
+  const group = (...entries) => library(entries).groups.get("blue");
+  assert.deepEqual(group(absent), { vehicle_id: "blue", laps: 1, best: 3, cover: undefined });
   assert.equal(group(absent, video).cover, video);
 });
 
-test("corrected cars keep original Stint ordinals and weight each lap equally", () => {
+test("corrected cars keep original Stint ordinals under every filter", () => {
   const rows = [
-    stint("a", { run: "morning", previous_shell:true, laps: [{duration:3}, {duration:5}] }),
-    stint("b", {run:"morning", vehicle_id:"red", review:true}),
-    stint("c", {run:"afternoon", reason:"track_lost", laps:[{duration:10}]}),
+    stint("a", { run: "morning", previous_shell: true }),
+    stint("b", { run: "morning", vehicle_id: "red", review: true }),
+    stint("c", { run: "afternoon", reason: "track_lost" }),
   ];
-  const [blue,red] = compareStints(rows);
-  assert.deepEqual([blue.laps,blue.best,blue.average],[3,3,6]);
-  assert.equal(red.average,null);
-  assert.deepEqual(compareStints(rows,"",true).map(c=>c.id),["red","blue"]);
-  const [late]=compareStints(rows,"afternoon",true);
-  assert.equal(late.stints[0].ordinal,3);
-  assert.equal(late.average,10);
-  const corrected=rows.map(row=>row.id==="c"?{...row,vehicle_id:"red"}:row);
-  assert.deepEqual(compareStints(corrected).map(c=>c.laps),[2,1]);
-  assert.deepEqual(compareStints(rows).map(c=>c.laps),[3,0]);
+  const shown = (...filter) => compareStints(...filter).map(({ id, stints }) => [id, stints.map((item) => item.ordinal)]);
+  assert.deepEqual(shown(rows), [["blue", [1, 3]], ["red", [2]]]);
+  assert.deepEqual(compareStints(rows, "", true).map((car) => car.id), ["red", "blue"]);
+  assert.deepEqual(shown(rows, "afternoon", true), [["blue", [3]]]);
+  const corrected = rows.map((row) => row.id === "c" ? { ...row, vehicle_id: "red" } : row);
+  assert.deepEqual(shown(corrected), [["blue", [1]], ["red", [2, 3]]]);
+  assert.deepEqual(shown(rows), [["blue", [1, 3]], ["red", [2]]]);
 });
 
 test("Live and recorded clocks share precision and missing-time display", () => {
-  assert.equal(seconds(0), "0.000");
-  assert.equal(seconds(12.3458), "12.346");
-  assert.equal(seconds(12.3458, 1), "12.3");
-  assert.equal(seconds(12.3458, 0), "12");
-  for (const missing of [undefined, null, NaN, Infinity]) assert.equal(seconds(missing), "—");
+  assert.equal(num(0), "0.000");
+  assert.equal(num(12.3458), "12.346");
+  assert.equal(num(12.3458, 1), "12.3");
+  assert.equal(num(12.3458, 0), "12");
+  for (const missing of [undefined, null, NaN, Infinity]) assert.equal(num(missing), "—");
 });

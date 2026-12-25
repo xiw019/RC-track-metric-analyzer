@@ -37,7 +37,7 @@ class MixedRunTests(unittest.TestCase):
         self.other = f'/api/activities/{other.id}/runs/{other.runs[0].id}'
         self.wrong = f'/api/activities/{other.id}/runs/{run}'
         self.practice = f'/api/practice/{session.id}'
-        self.live = self.practice + '/runs/' + run
+        self.live = self.run + '/metrics?source=live'
         self.library = self.practice + '/identities'
 
     def desktop(self):
@@ -269,7 +269,7 @@ class MixedRunTests(unittest.TestCase):
         with self.desktop() as client:
             before = client.get(url).raise_for_status().json()
             self.assertEqual(before['adopted'], 'live')
-            saved = [client.get(path).raise_for_status().json() for path in (source + '/summary', source + '/report')]
+            saved = [client.get(path).raise_for_status().json() for path in (f'{self.run}/metrics?source={self.a}', source + '/report')]
             for fault, cars in faults:
                 with self.subTest(fault=fault):
                     with self.assertRaises(HTTPException) as refused:
@@ -280,7 +280,7 @@ class MixedRunTests(unittest.TestCase):
                     self.assertEqual(samples.read_bytes(), original)
                     self.assertEqual(client.get(url).json(), before)
                     self.assertEqual([client.get(path).raise_for_status().json()
-                                      for path in (source + '/summary', source + '/report')], saved)
+                                      for path in (f'{self.run}/metrics?source={self.a}', source + '/report')], saved)
             for fault, cars in faults:
                 # The committed samples file is never rewritten. If it is damaged anyway, no report serves it.
                 with self.subTest(damaged=fault):
@@ -297,11 +297,11 @@ class MixedRunTests(unittest.TestCase):
         timed_run.finish(journal, control, 'stopped', lap=(stint, 1, 17, 5), leaving=[stint])
         url = self.run + '/results'
         board = self.home + '/standings'
-        summary = f'{self.run}/sources/{self.a}/summary'
+        metrics = f'{self.run}/metrics?source={self.a}'
         with self.desktop() as client:
             version = client.get(url).raise_for_status().json()['version']
             ready = client.put(url, json=dict(adopted=self.a, version=version)).raise_for_status().json()
-            saved = client.get(summary).raise_for_status().json()
+            saved = client.get(metrics).raise_for_status().json()
             standings = client.get(board).raise_for_status().json()
             self.assertEqual(ready['publication'], 'ready')
             self.assertCountEqual([row['run'] for row in standings['entries']], [self.owner[1], control])
@@ -315,20 +315,20 @@ class MixedRunTests(unittest.TestCase):
                 partial = client.get(board).raise_for_status().json()
                 self.assertEqual(partial['pending'], [self.owner[1]])
                 self.assertEqual(partial['entries'], [row for row in standings['entries'] if row['run'] == control])
-                self.assertEqual(client.get(summary).raise_for_status().json(), saved)
+                self.assertEqual(client.get(metrics).raise_for_status().json(), saved)
                 self.assertEqual(client.get(url).raise_for_status().json(), ready)
                 self.assertEqual(client.get(board).raise_for_status().json(), standings)
 
     def test_laps_of_another_setup_revision_are_never_served(self):
-        source = f'{self.other}/sources/{self.shared}'
+        metrics = f'{self.other}/metrics?source={self.shared}'
         with self.desktop() as client:
-            expected = client.get(source + '/summary').raise_for_status().json()
+            expected = client.get(metrics).raise_for_status().json()
             for value in ["NULL", "laps_setup+1", "'wrong'", "x'01'"]:
                 with self.subTest(laps_setup=value):
                     self.forget_laps(self.shared, value, rows=False)
                     state = client.get(self.other + '/results').raise_for_status().json()
                     self.assertEqual(state['publication'], 'pending')
-                    self.assertEqual(client.get(source + '/summary').raise_for_status().json(), expected)
+                    self.assertEqual(client.get(metrics).raise_for_status().json(), expected)
                     self.assertEqual(client.get(self.other + '/results').json()['publication'], 'ready')
 
     def test_unreadable_recording_cannot_replace_the_current_result(self):
@@ -470,7 +470,7 @@ class MixedRunTests(unittest.TestCase):
                        headers={'X-RC-Setup': report.headers['X-RC-Setup']}).raise_for_status()
             # A moved finish line keeps the camera fit, so the laps follow the setup without a report read.
             after = client.get(board).raise_for_status().json()
-            self.assertEqual((after['pending'], after['damaged_names']), ([], []))
+            self.assertEqual(after['pending'], [])
             self.assertEqual(after['entries'][0]['name'], 'Blue')
             self.assertNotEqual(after['entries'][0]['laps'], before['entries'][0]['laps'])
             self.assertEqual(client.get(editor + '/results').raise_for_status().json()['cars'][0]['name'], 'Blue')
@@ -559,44 +559,49 @@ class MixedRunTests(unittest.TestCase):
             self.assertEqual(len(row['laps']), 2)
             self.assertTrue(all(lap['duration'] > 0 and lap['end'] > lap['start'] for lap in row['laps']))
 
-    def test_summary_includes_identity_and_only_the_selected_lap_loads_samples(self):
+    def test_metrics_include_identity_and_only_the_selected_lap_loads_samples(self):
         base = f'{self.run}/sources/{self.a}'
+        metrics = f'{self.run}/metrics?source={self.a}'
         with self.desktop() as client:
             before = client.get(self.run + '/results').json()
             version = next(c['revision'] for c in before['results'] if c['id'] == self.a)
             tracks, setup = version.split('.')
             pins = {'X-RC-Tracks': tracks, 'X-RC-Setup': setup}
-            first = client.get(base + '/summary', headers=pins).raise_for_status()
-            self.assertNotIn(b'"samples"', first.content)
-            self.assertEqual(first.json()['assigned'], {})
+            first = client.get(metrics, headers=pins).raise_for_status()
+            # A lap trace must match the revision that these headers name.
+            self.assertEqual({name: first.headers[name] for name in pins}, pins)
+            self.assertEqual([car['label'] for car in first.json()['cars']], ['Front'])
+            self.assertNotIn('X-RC-Tracks', client.get(self.live).raise_for_status().headers)
             link = client.get(base + '/assignments').raise_for_status().json()
             track, = link['tracks']
             body = dict(tracks_version=tracks, new_name='Silver',
                         changes=[dict(track=track['id'], revision=0, vehicle=None)])
             client.patch(base + '/assignments', json=body).raise_for_status()
             with patch.object(result_service, 'analyse', side_effect=AssertionError('Recomputed timing')):
-                summary = client.get(base + '/summary', headers=pins).raise_for_status().json()
-                self.assertEqual(summary['assigned'][str(track['id'])]['name'], 'Silver')
-                car, = summary['cars']
-                self.assertEqual(len(car['laps']), 2)
-                lap = car['laps'][0]
+                saved = client.get(metrics, headers=pins).raise_for_status().json()
+                self.assertEqual([car['label'] for car in saved['cars']], ['Silver'])
+                self.assertEqual(len(saved['laps']), 2)
+                lap = saved['laps'][0]
                 path = base + f"/laps/{track['id']}/{lap['number']}"
-                response = client.get(path, headers=pins).raise_for_status()
-                samples = response.json()['samples']
-                self.assertTrue(samples)
-                self.assertTrue(all(lap['start'] <= r['frame'] / summary['fps'] <= lap['end'] for r in samples))
+                trace = client.get(path, headers=pins).raise_for_status().json()
+                self.assertEqual((trace['view'], trace['width'], trace['height']), (self.a, 320, 180))
+                points = trace['points']
+                self.assertTrue(points[0][4])
+                self.assertFalse(any(point[4] for point in points[1:]))
+                self.assertTrue(0 <= points[0][0] < .05 and lap['duration'] - .05 < points[-1][0] <= lap['duration'])
                 self.assertEqual(client.get(path).status_code, 409)
                 self.assertEqual(client.get(path.replace(self.run, self.other), headers=pins).status_code, 404)
                 self.assertEqual(client.get(self.run + '/results').json()['adopted'], 'live')
             self.assertEqual(client.get(path + '0', headers=pins).status_code, 404)
             self.rerun(self.a)
-            for endpoint in [base + '/summary', path]:
-                self.assertEqual(client.get(endpoint, headers=pins).status_code, 409)
+            for endpoint in [metrics, path]:
+                stale = client.get(endpoint, headers=pins)
+                self.assertEqual((stale.status_code, stale.headers['X-RC-Conflict']), (409, 'tracks'))
 
     def test_missing_lap_of_a_published_result_is_not_found_without_measuring_the_report(self):
         base = f'{self.run}/sources/{self.a}'
         with self.desktop() as client:
-            pinned = client.get(base + '/summary').raise_for_status()
+            pinned = client.get(f'{self.run}/metrics?source={self.a}').raise_for_status()
             pins = {name: pinned.headers[name] for name in ('X-RC-Tracks', 'X-RC-Setup')}
             with patch.object(result_service, 'analyse', side_effect=AssertionError('Recomputed timing')):
                 self.assertEqual(client.get(base + '/laps/7/3', headers=pins).status_code, 404)

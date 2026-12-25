@@ -5,7 +5,7 @@ export async function checkSavedReport(page, origin) {
   const [session] = await (await page.request.get(list)).json();
   const [run] = session.runs;
   const [link] = run.sources;
-  const url = list + `/${session.id}/runs/${run.id}/sources/${link.id}/summary`;
+  const url = list + `/${session.id}/runs/${run.id}/metrics?source=${link.id}`;
   // The fixture keeps its video for the editor exercises. Only change discovery.
   link.available = false;
   await page.route(list, (route) => route.fulfill({ json: [session] }));
@@ -64,7 +64,7 @@ export async function checkSavedReport(page, origin) {
     assert.deepEqual([car, count], ["Amber", "1"]);
     assert.ok(Number(last) > 8.01 && Number(last) < 8.74, "Old lap times survived a finish clear");
     assert.equal(await page.getByText("No finish line is set. Lap times are unavailable.").count(), 0);
-    await page.getByText("Laps are timed from a default line at the entry of the longest straight.").waitFor();
+    await page.getByText("Start line chosen automatically at the entry of the longest straight.").waitFor();
     await back.press("Enter");
     await saved.and(page.locator(":focus")).waitFor();
   } finally {
