@@ -12,6 +12,7 @@ from src.web.services.activity_catalogue import Conflict, NotFound, bound_record
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
+import timed_run
 
 
 class ArchiveTests(unittest.TestCase):
@@ -94,7 +95,7 @@ class ArchiveTests(unittest.TestCase):
         self.catalogue.save(replace(current, runs=(fourth, third, fifth)), version)
         journal = PracticeStore(self.ws, self.key)
         journal.prepare()
-        live, _, _ = journal.admit(None, 0, {})
+        live, _, _ = timed_run.admit(journal, None, 0)
         self.catalogue.restore(hidden_first)
         result, _ = self.catalogue.restore(hidden_second)
         self.assertEqual(result.runs[:-1], (first, second, fourth, third, fifth))

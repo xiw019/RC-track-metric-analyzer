@@ -19,7 +19,6 @@ class Measurements:
     lap: tuple | None = None
     leaving: tuple[str, ...] = ()
     reason: str | None = None
-    run: str | None = None
     photos: tuple[tuple[str, bytes, float | None, str | None], ...] = ()
 
     def apply(self, db):
@@ -43,9 +42,6 @@ class Measurements:
             db.execute('INSERT INTO passages VALUES(?,?,?,?)', self.lap)
         db.executemany('UPDATE stints SET reason=? WHERE id=? AND reason IS NULL',
                        [(self.reason, key) for key in self.leaving])
-        if self.run:
-            db.execute('UPDATE practice_runs SET reason=? WHERE id=? AND reason IS NULL',
-                       (self.reason, self.run))
         return bool(rejected)
 
 

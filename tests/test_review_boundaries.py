@@ -20,6 +20,7 @@ from src.web.services.recording_store import RecordingStore
 from run_fixture import stub_link
 from src.web.services.result_service import ResultService
 from src.web.services.vehicle_library import VehicleLibrary
+import timed_run
 
 
 class ReviewTests(unittest.TestCase):
@@ -133,8 +134,8 @@ class ReviewTests(unittest.TestCase):
 
     def test_confirmation_undo_and_trashed_profiles(self):
         profile = [[.55, .45], 16]
-        run, key, number = self.store.admit(None, 0, {}, profile=profile)
-        self.store.flush(leaving=[key], run=run, reason='absent')
+        run, key, number = timed_run.admit(self.store, None, 0, profile=profile)
+        timed_run.finish(self.store, run, 'absent', leaving=[key])
         target = read_history(self.store)[0]['vehicle_id']
         VehicleLibrary(self.workspace, self.key).move([StintMove(stint=key, previous=number, target=target, revision=0)])
         self.assertEqual(self.store.profiles(), [(number, profile)])
@@ -146,14 +147,14 @@ class ReviewTests(unittest.TestCase):
 
     def test_hidden_stints_do_not_consume_the_recent_profile_limit(self):
         profile = [[.55, .45], 16]
-        run, key, number = self.store.admit(None, 0, {}, profile=profile)
-        self.store.flush(leaving=[key], run=run, reason='stopped')
-        other, key, _ = self.store.admit(None, 1, {}, profile=profile)
+        run, key, number = timed_run.admit(self.store, None, 0, profile=profile)
+        timed_run.finish(self.store, run, 'stopped', leaving=[key])
+        other, key, _ = timed_run.admit(self.store, None, 1, profile=profile)
         keys = [key]
         for _ in range(101):
-            _, stint, _ = self.store.admit(other, 1, {}, profile=profile)
+            _, stint, _ = timed_run.admit(self.store, other, 1, profile=profile)
             keys.append(stint)
-        self.store.flush(leaving=keys, run=other, reason='stopped')
+        timed_run.finish(self.store, other, 'stopped', leaving=keys)
         session, version = self.workspace.catalogue.get(self.key)
         trash, _ = self.workspace.catalogue.move_to_trash(session, version, 1)
         self.assertEqual(self.store.profiles(), [(number, profile)])
@@ -164,8 +165,8 @@ class ReviewTests(unittest.TestCase):
 
     def test_review_is_restored_by_server_only_for_latest_edit(self):
         profile = [[.55, .45], 16]
-        run, key, number = self.store.admit(None, 0, {}, review=True, profile=profile)
-        self.store.flush(leaving=[key], run=run, reason='absent')
+        run, key, number = timed_run.admit(self.store, None, 0, review=True, profile=profile)
+        timed_run.finish(self.store, run, 'absent', leaving=[key])
         library = VehicleLibrary(self.workspace, self.key)
         target = read_history(self.store)[0]['vehicle_id']
         library.move([StintMove(stint=key, previous=number, target=None, revision=0)])
@@ -180,8 +181,8 @@ class ReviewTests(unittest.TestCase):
             library.move([undo])
 
     def test_bad_clip_does_not_block_next_clip_or_capture(self):
-        run, key, _ = self.store.admit(None, 0, {})
-        self.store.flush(leaving=[key], run=run, reason='stopped')
+        run, key, _ = timed_run.admit(self.store, None, 0)
+        timed_run.finish(self.store, run, 'stopped', leaving=[key])
         bad = self.store.reserve(run, 0)
         bad.write_bytes(b'broken')
         good = self.store.reserve(run, 1)
@@ -194,7 +195,7 @@ class ReviewTests(unittest.TestCase):
             with self.assertLogs('src.web.services.practice_store', level='WARNING'):
                 self.store.prepare()
             self.store.prepare()
-            self.store.begin_run('all')
+            PracticeStore(self.workspace, self.key).begin_run('all')
         with self.store.catalogue.transaction() as db:
             states = dict(db.execute('SELECT name, state FROM practice_clips'))
         self.assertEqual(states, {bad.name: 'unreadable', good.name: 'saved'})
@@ -202,8 +203,8 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(self.store.unlinked_clips, [bad.name])
 
     def test_transient_clip_conflict_is_retried(self):
-        run, key, _ = self.store.admit(None, 0, {})
-        self.store.flush(leaving=[key], run=run, reason='stopped')
+        run, key, _ = timed_run.admit(self.store, None, 0)
+        timed_run.finish(self.store, run, 'stopped', leaving=[key])
         clip = self.store.reserve(run, 0)
         clip.write_bytes(b'valid')
         with self.assertLogs('src.web.services.practice_store', level='WARNING'), \

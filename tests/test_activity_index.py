@@ -15,6 +15,7 @@ from src.web.services.activity_catalogue import ActivityCatalogue
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
+import timed_run
 
 
 class ActivityIndexTests(unittest.TestCase):
@@ -126,8 +127,8 @@ class ActivityIndexTests(unittest.TestCase):
         first, _, file = self.add('First')
         journal = PracticeStore(self.ws, first)
         journal.prepare()
-        run, stint, _ = journal.admit(None, 0, {})
-        journal.flush(leaving=[stint], reason='stopped', run=run)
+        run, stint, _ = timed_run.admit(journal, None, 0)
+        timed_run.finish(journal, run, 'stopped', leaving=[stint])
         self.add('Last')
         file.rename(file.with_suffix('.offline'))
         _, selected = self.index(first)

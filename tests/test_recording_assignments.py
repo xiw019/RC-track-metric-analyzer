@@ -17,6 +17,7 @@ from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_assignments import assigned_vehicles
 from src.web.services.recording_store import RecordingStore, ReportSource
+import timed_run
 
 
 def change(track=7, revision=0, vehicle=None, *, undo=False):
@@ -109,15 +110,15 @@ class RecordedAssignments(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT count(*) FROM stints").fetchone()[0], 0)
             journal = PracticeStore(self.ws, self.session)
             journal.prepare()
-            run, stint, _ = journal.admit(None, 0, {}, vehicle=1)
-            journal.flush(leaving=[stint], run=run, reason='stopped')
+            run, stint, _ = timed_run.admit(journal, None, 0, vehicle=1)
+            timed_run.finish(journal, run, 'stopped', leaving=[stint])
             self.assertFalse(self.read(client, self.live)['entries'][0].get('previous_shell'))
 
     def test_anonymous_car_needs_current_visible_evidence(self):
         journal = PracticeStore(self.ws, self.session)
         journal.prepare()
-        run, stint, _ = journal.admit(None, 0, {})
-        journal.flush(leaving=[stint], run=run, reason='stopped')
+        run, stint, _ = timed_run.admit(journal, None, 0)
+        timed_run.finish(journal, run, 'stopped', leaving=[stint])
         with self.desktop() as client:
             car, = self.read(client)['identities']
             first = self.save(client, self.read(client), change(vehicle=car['id']))
@@ -202,9 +203,9 @@ class RecordedAssignments(unittest.TestCase):
             self.save(client, empty, change(revision=4, undo=True), status=409)
             journal = PracticeStore(self.ws, self.session)
             journal.prepare()
-            run, stint, number = journal.admit(None, 0, {})
+            run, stint, number = timed_run.admit(journal, None, 0)
             self.assertEqual(number, 2)
-            journal.flush(leaving=[stint], run=run, reason='stopped')
+            timed_run.finish(journal, run, 'stopped', leaving=[stint])
             live = client.get(self.live).raise_for_status().json()
             shared = next(i for i in live['identities'] if i['id'] == car['id'])
             self.assertEqual(shared['number'], 1)
@@ -220,8 +221,8 @@ class RecordedAssignments(unittest.TestCase):
     def test_only_named_cars_cross_sessions_and_source_history_is_private(self):
         journal = PracticeStore(self.ws, self.session)
         journal.prepare()
-        run, stint, _ = journal.admit(None, 0, {})
-        journal.flush(leaving=[stint], run=run, reason='stopped')
+        run, stint, _ = timed_run.admit(journal, None, 0)
+        timed_run.finish(journal, run, 'stopped', leaving=[stint])
         other = self.import_session()
         session, version = self.ws.catalogue.get(self.session)
         session, _ = self.ws.attach(session.id, self.run, self.asset, 0, 100, version)

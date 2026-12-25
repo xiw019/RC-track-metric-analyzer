@@ -58,7 +58,7 @@ class PracticeStore:
 
     def _committed(self, batch):
         # last_flush is an input timestamp at submission, not proof of a commit.
-        if batch.samples or batch.lap or batch.leaving or batch.run:
+        if batch.samples or batch.lap or batch.leaving:
             self.saved_at = time.time()
 
     def start_stream(self):
@@ -113,21 +113,17 @@ class PracticeStore:
             self.unlinked_clips = [row[0] for row in db.execute("""SELECT name FROM practice_clips
                 WHERE session=? AND state IN ('unreadable','writing') ORDER BY name""", (self.session,))]
 
-    def _start_run(self, db, at, marks, name=''):
-        name = name.strip() or self.catalogue.session(db, self.session).next_run_name()
-        run = Run(secrets.token_hex(12), name)
-        self.catalogue.append_run(db, self.session, run)
-        db.execute('INSERT INTO practice_runs(id,session,started,marks) VALUES(?,?,?,?)',
-                   (run.id, self.session, at, json.dumps(marks)))
-        return run
-
     def begin_run(self, scope, name=''):
-        """Reserve one Run before calibration. Empty intervals do not close it."""
+        """Reserve the one Run of this capture before calibration. Empty intervals do not close it."""
         with self.catalogue.transaction(write=True) as db:
             if self.run or db.execute(f'SELECT 1 FROM {VISIBLE_RUNS} WHERE r.session=? AND r.reason IS NULL',
                                       (self.session,)).fetchone():
                 raise Conflict('This Session already has an active Run.')
-            run = self._start_run(db, 0., dict(scope=scope), name)
+            name = name.strip() or self.catalogue.session(db, self.session).next_run_name()
+            run = Run(secrets.token_hex(12), name)
+            self.catalogue.append_run(db, self.session, run)
+            db.execute('INSERT INTO practice_runs(id,session,started,marks) VALUES(?,?,0,?)',
+                       (run.id, self.session, json.dumps(dict(scope=scope))))
         self.run, self.scope = run, scope
 
     def end_run(self, reason):
@@ -136,15 +132,12 @@ class PracticeStore:
                 db.execute('UPDATE stints SET reason=? WHERE run=? AND reason IS NULL', (reason, self.run.id))
                 db.execute('UPDATE practice_runs SET reason=? WHERE id=? AND reason IS NULL', (reason, self.run.id))
 
-    def admit(self, run, at, marks, vehicle=None, profile=None, *, review=False):
+    def admit(self, at, vehicle=None, profile=None, *, review=False):
         self.flush()
-        if self.run:
-            run = self.run.id
+        run = self.run.id
         stint = secrets.token_hex(12)
         with self.catalogue.transaction(write=True) as db:
-            if run is None:
-                run = self._start_run(db, at, marks).id
-            elif not db.execute(
+            if not db.execute(
                     f'SELECT 1 FROM {VISIBLE_RUNS} WHERE r.id=? AND r.session=? AND r.reason IS NULL',
                     (run, self.session)).fetchone():
                 raise Conflict('This Run is no longer active.')
@@ -162,9 +155,9 @@ class PracticeStore:
             db.execute('INSERT INTO stints VALUES(?,?,?,?,?,?,NULL)',
                        (stint, run, vehicle, at, at, json.dumps(profile)))
             identity.add_track(db, stint, at, method, profile)
-            if self.run and self.projection:
+            if self.projection:
                 db.execute('INSERT INTO live_geometry VALUES(?,?)', (stint, json.dumps(self.projection)))
-        return run, stint, vehicle
+        return stint, vehicle
 
     def resume(self, stint, at, profile):
         """Add a boundary only after all earlier observations are committed."""
@@ -191,15 +184,14 @@ class PracticeStore:
         if self.pending and (self.last_flush is None or at < self.last_flush or at - self.last_flush >= 1):
             self.flush(wait=False)
 
-    def flush(self, *, lap=None, leaving=(), reason=None, run=None, wait=True):
-        if not (self.pending or self._photos or lap or leaving or run):
+    def flush(self, *, lap=None, leaving=(), reason=None, wait=True):
+        if not (self.pending or self._photos or lap or leaving):
             if self.writer and wait:
                 self.writer.check(wait=True)
             return
-        batch = Measurements(tuple(self.pending), lap, tuple(leaving), reason, None if self.run else run,
-                             tuple(self._photos.values()))
+        batch = Measurements(tuple(self.pending), lap, tuple(leaving), reason, tuple(self._photos.values()))
         if self.writer:
-            self.writer.submit(batch, wait=wait or bool(lap or leaving or run))
+            self.writer.submit(batch, wait=wait or bool(lap or leaving))
         else:
             with self.catalogue.transaction(write=True) as db:
                 limited = batch.apply(db)
@@ -229,8 +221,7 @@ class PracticeStore:
 
     def publish(self, name, run):
         # A retry after a crash returns the same recording view.
-        if run:
-            asset = self.workspace.store.asset_id(name)
-            _, version = self.catalogue.get(self.session)
-            self.workspace.attach(self.session, run, asset, None, None, version)
+        asset = self.workspace.store.asset_id(name)
+        _, version = self.catalogue.get(self.session)
+        self.workspace.attach(self.session, run, asset, None, None, version)
         self.clip_state(name, 'saved')

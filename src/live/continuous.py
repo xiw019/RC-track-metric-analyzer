@@ -36,7 +36,7 @@ class Continuous:
     def identifying(self) -> int:
         return self.timing[1]
 
-    def arm(self, area, finish, *, selected_only=False, projection=None):
+    def arm(self, area, finish, projection=None):
         if self.marks or len(finish) != 2 or len(area) < 3:
             raise ValueError('Confirm the track area and finish line before starting.')
         polygon = np.float32(area)
@@ -44,10 +44,8 @@ class Continuous:
                 or all(cv2.pointPolygonTest(polygon, tuple(point), False) < 0
                        for point in np.linspace(*finish, num=21))):
             raise ValueError('Confirm the track area and finish line before starting.')
-        if self.store.scope in ('all', 'selected'):
-            selected_only = self.store.scope == 'selected'
-            self.store.projection = projection
-        self.selected_only = selected_only
+        self.store.projection = projection
+        self.selected_only = self.store.scope == 'selected'
         self.marks = (area, finish)
 
     def frame(self, at, image, jpeg, *, obscured=False):
@@ -66,7 +64,7 @@ class Continuous:
         if not self.engine:
             self.detector = Discovery(self.marks[0])
             self.store.start_stream()
-            self.engine = Practice(self.store, *self.marks, selected_only=self.selected_only,
+            self.engine = Practice(self.store, self.marks[1], selected_only=self.selected_only,
                                    on_depart=self._departed)
         self.last = at
         observations = self.detector.detect(image)
@@ -114,10 +112,9 @@ class Continuous:
 
     def _video(self, at, jpeg):
         try:
-            run = self.engine.run
-            if self.clips.policy == 'continuous' and self.store.run:
-                run = self.store.run.id
-            self.clips.frame(at, jpeg, run)
+            # Activity clips pause while the track is empty.
+            active = self.clips.policy == 'continuous' or self.engine.stints
+            self.clips.frame(at, jpeg, self.store.run.id if active else None)
         except Exception:
             self._video_failure()
 

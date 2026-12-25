@@ -19,6 +19,7 @@ from src.web.services.activity_catalogue import CatalogueUnavailable
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
+import timed_run
 
 
 class RunSourceOwnershipTests(unittest.TestCase):
@@ -437,8 +438,8 @@ class RunSourceOwnershipTests(unittest.TestCase):
         workspace = ActivityWorkspace(self.store, 'local')
         timing = PracticeStore(workspace, self.session.id)
         timing.prepare()
-        run, stint, _ = timing.admit(None, 1, {})
-        timing.flush(lap=(stint, 1, 4, 3), leaving=[stint], reason='absent', run=run)
+        run, stint, _ = timed_run.admit(timing, None, 1)
+        timed_run.finish(timing, run, 'absent', lap=(stint, 1, 4, 3), leaving=[stint])
         other = ActivitySession('c' * 24, 'Other', self.session.date)
         self.catalogue.save(other)
         move = 'UPDATE runs SET session=? WHERE id=?'

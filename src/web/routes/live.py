@@ -253,8 +253,8 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
 
     @app.post('/api/live/start', status_code=201)
     def start(body: LiveStart, username=current_user):
-        if body.scope and not body.automatic:
-            raise HTTPException(422, 'Choose a storage mode for a live run.')
+        if bool(body.scope) != bool(body.automatic):
+            raise HTTPException(422, 'Choose a storage mode and a car scope for a live run.')
         if body.preview and (body.automatic or not body.device_id):
             raise HTTPException(422, 'Manual preview requires a local camera.')
         workspace = ActivityWorkspace(store, username)
@@ -265,20 +265,20 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             if device is None:
                 raise HTTPException(404, 'Camera unavailable. Refresh the camera list.')
         with camera.opening():
-            practice = None
+            practice = journal = None
             if body.automatic:
                 journal = PracticeStore(workspace, body.activity_id)
                 journal.prepare()
                 practice = Continuous(journal, body.automatic, camera=device.id if device else 'stream')
             finish_scope, marks = initial_marks(username, activity, device, body.scope)
-            if body.scope:
+            if journal:
                 journal.begin_run(body.scope, body.name)
             try:
                 camera.session = LiveSession(home(username) / 'live', body.activity_id, marks, host=camera.host,
                                              device=device, practice=practice, preview=body.preview,
                                              finish_scope=finish_scope)
             except OSError as exc:
-                if body.scope:
+                if journal:
                     journal.end_run('interrupted')
                 raise HTTPException(503, str(exc)) from exc
             return camera.session.status()
@@ -371,9 +371,9 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         return session.status()
 
     @app.post('/api/live/arm')
-    def arm(selected_only: bool = False, capture_id: str | None = capture_header, username=current_user):
+    def arm(capture_id: str | None = capture_header, username=current_user):
         with camera.command(capture_id) as session:
-            saved = session.arm(selected_only=selected_only)
+            saved = session.arm()
             remember_finish(username, session, saved)
             return session.status()
 

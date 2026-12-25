@@ -60,7 +60,7 @@ class LiveTrackTests(unittest.TestCase):
         self.assertFalse(track.check.lost(2., moved))
         self.assertTrue(track.check.lost(2.5, moved))
 
-    def session(self, scope=None, setup=None):
+    def session(self, scope='all', setup=None):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(LiveSession, '_receive'))
         store = Mock(scope=scope, run=SimpleNamespace(id='run', name='Morning'))
@@ -136,14 +136,14 @@ class LiveTrackTests(unittest.TestCase):
             self.assertTrue(session.status()['tracking'])
 
     def test_loss_closes_timing_and_rejects_stale_map(self):
-        session = self.session()
+        session = self.session('selected')
         with patch('src.live.session.scan_track', return_value=metric(scene())):
             session.detect_track()
             session._scan.join(2)
         status = session.status()
         key = status['track']['id']
         self.assertTrue(session.track_image(key))
-        session.set_marks(status['area'], [[100, 100], [200, 100]])
+        session.set_marks(status['area'], [[100, 100], [200, 100]], track_id=key)
         session.arm()
         self.assertTrue(session.status()['selected_only'])
         with self.assertRaises(ValueError):

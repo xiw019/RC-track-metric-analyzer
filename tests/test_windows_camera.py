@@ -17,6 +17,7 @@ from src.live.devices import CameraDevice, parse_devices
 from src.live.receiver import WindowsReceiver
 from src.web.api import create_api
 from src.web.services.media import video_metadata
+import timed_run
 
 
 class CameraTests(unittest.TestCase):
@@ -201,9 +202,10 @@ class CameraTests(unittest.TestCase):
 
     def test_preview_delivers_new_frames_without_recording_and_closes_cleanly(self):
         source = ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=640x480:rate=30']
-        for automatic in (None, 'data', 'activity', 'continuous'):
+        for reserved, automatic in enumerate((None, 'data', 'activity', 'continuous')):
             with self.subTest(automatic=automatic), patch.object(WindowsReceiver, 'source', return_value=source):
-                body = dict(self.request, preview=automatic is None, automatic=automatic)
+                body = dict(self.request, preview=automatic is None, automatic=automatic,
+                            scope='all' if automatic else None)
                 self.start_capture(body)
                 live = self.wait_for(lambda s: s['state'] == 'live')
                 first = self.client.get('/api/live/frame')
@@ -219,7 +221,10 @@ class CameraTests(unittest.TestCase):
                 self.assertFalse(capture.status()['tracking'])
                 self.assertFalse(list((self.root / 'users/local/live').iterdir()))
                 reply = self.client.post('/api/live/stop', json={})
-                self.assertEqual(reply.json()['session']['runs'], [])
+                # Each automatic capture reserves one Run. None of them recorded video.
+                runs = reply.json()['session']['runs']
+                self.assertEqual(len(runs), reserved)
+                self.assertFalse(any(run['sources'] for run in runs))
                 self.assertFalse(any(t.is_alive() for t in capture._threads))
                 self.assertFalse(list((self.root / 'users/local').rglob('*.mp4')))
                 if automatic is None:
@@ -323,7 +328,8 @@ class CameraTests(unittest.TestCase):
     def test_record_requires_current_preview_and_excludes_preview_time(self):
         source = ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=640x480:rate=30']
         for body in [dict(activity_id=self.session['id'], preview=True),
-                     dict(self.request, preview=True, automatic='data')]:
+                     dict(self.request, preview=True, automatic='data', scope='all'),
+                     dict(self.request, automatic='data'), dict(self.request, scope='all')]:
             self.assertEqual(self.client.post('/api/live/start', json=body).status_code, 422)
         with patch.object(WindowsReceiver, 'source', return_value=source):
             self.start_capture(dict(self.request, preview=True))
@@ -449,7 +455,7 @@ class CameraTests(unittest.TestCase):
         path = '/api/practice/' + self.session['id'] + '/identities'
         self.assertEqual(self.client.get(path).raise_for_status().json()['entries'], [])
         with patch.object(WindowsReceiver, 'source', return_value=['-stream_loop', '-1', '-i', str(source)]):
-            body = dict(self.request, automatic='activity')
+            body = dict(self.request, automatic='activity', scope='all')
             self.start_capture(body)
             self.wait_for(lambda s: s['state'] == 'live')
             self.assertEqual(self.client.post('/api/live/arm').status_code, 409)
@@ -526,7 +532,7 @@ class CameraTests(unittest.TestCase):
             with self.subTest(windows=windows):
                 session, send, receiver = self.simulated_practice(windows)
                 store = session.practice.store
-                _, key, _ = store.admit(None, 0, {})
+                _, key, _ = timed_run.admit(store, None, 0)
                 store.start_stream()
 
                 def duplicate_lap(at, *args, **kwargs):
@@ -571,7 +577,7 @@ class CameraTests(unittest.TestCase):
 
         session, send, _ = self.simulated_practice(True)
         store = session.practice.store
-        _, key, _ = store.admit(None, 0, {})
+        _, key, _ = timed_run.admit(store, None, 0)
         store.start_stream()
         apply = Measurements.apply
         disconnect = session.practice.disconnect
@@ -655,13 +661,14 @@ class CameraTests(unittest.TestCase):
         self.assertIn('Timing continues', status['error'])
         self.client.post('/api/live/stop', json={'save': True}).raise_for_status()
 
-    def test_automatic_reconnect_does_not_invent_a_run(self):
+    def test_automatic_reconnect_does_not_invent_another_run(self):
         source = ['-f', 'lavfi', '-i', 'color=s=320x240:r=20:d=1']
         with patch.object(WindowsReceiver, 'source', return_value=source) as camera:
-            self.start_capture(dict(self.request, automatic='data'))
+            self.start_capture(dict(self.request, automatic='data', scope='all'))
             status = self.wait_for(lambda s: s['error'] and camera.call_count >= 2)
             self.assertNotIn('timing_failed', status)
             reply = self.client.post('/api/live/stop', json={})
-            self.assertEqual(reply.json()['session']['runs'], [])
+            run, = reply.json()['session']['runs']
+            self.assertEqual((run['id'], run['sources']), (status['run_id'], []))
             self.assertFalse(list((self.root / 'users/local/live').iterdir()))
             self.assertEqual(self.client.get('/api/live').json(), {'state': 'off'})
