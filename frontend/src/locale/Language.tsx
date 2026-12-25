@@ -65,7 +65,6 @@ const patterns: [RegExp, string][] = [
     /^Recorded timing \/ (\d+) of (\d+) laps contain tracking gaps$/,
     "计时记录 / 共 $2 圈，$1 圈有追踪缺口",
   ],
-  [/^Dashed lines show tracking gaps · (.+)$/, "虚线表示追踪缺口 · $1"],
   [/^Compared with best lap (\d+)$/, "对照最快圈 L$1"],
   [/^Max (km\/h|mph)$/, "极速 $1"],
   [

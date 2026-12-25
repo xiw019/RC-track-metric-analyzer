@@ -58,7 +58,7 @@ function Context({ desk, library }: Props & { library: AnalysisChoice[] }) {
   const count = selection.length;
   const comparing = page === 3;
   const [reason, action, mode] = guidance(desk.state);
-  const title = data.basic ? "Run report" : !comparing ? "Run overview" : count > 1 ? "Compare laps" : "Selected lap";
+  const title = data.basic || !comparing ? "Run overview" : count > 1 ? "Compare laps" : "Selected lap";
   return <div id="ctx" className="line">
     <select aria-label="Run" style={{ maxWidth: "24vw" }} value={data.key}
       onChange={(event) => desk.openRow(event.currentTarget.value)}>
@@ -246,7 +246,7 @@ function Overview({ desk, metrics }: Shown) {
         <Head><Switch labels={["All lines", "Bird’s eye view", "Acceleration"]} active={trackLayer} choose={desk.setLayer} /></Head>
         <figure><canvas key={trackLayer} id={trackLayer === 1 ? "bird" : "map"} /></figure>
         <div className="legend">
-          {trackLayer === 0 && "Dashed lines show tracking gaps"}
+          {trackLayer === 0 && "Dashed racing lines show tracking gaps"}
           {trackLayer === 1 && <>{speedTicks(data.ceiling, unit).map((value, i) =>
             <Fragment key={i}>{chip(speedStops[i])}{value}</Fragment>)} {unit}</>}
           {trackLayer === 2 && <>{chip(trends.decel.color)}Slowing　 {chip(trends.steady.color)}Steady　 {chip(trends.accel.color)}Acceleration</>}

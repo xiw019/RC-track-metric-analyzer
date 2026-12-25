@@ -260,7 +260,7 @@ export function FinishWhileTracking({
       <p>
         {hasLine
           ? "Laps are timed each time a car crosses it."
-          : "Drag across one lane where every car passes once per lap. This is what starts and stops your lap times."}
+          : "Studio chooses a line automatically when tracking finishes. To use your own, drag across one lane where every car passes once per lap."}
       </p>
       {canPlace ? (
         <button type="button" className={hasLine ? "text-btn" : "cta"} onClick={onPlace}>

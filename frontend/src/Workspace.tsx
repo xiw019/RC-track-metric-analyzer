@@ -15,7 +15,7 @@ import {
   TrackingProgress,
 } from "./analysis/TrackingControls";
 
-import { recordingSession } from "./analysis/workbench/session";
+import { automaticLine, recordingSession } from "./analysis/workbench/session";
 import { tr } from "./locale/Language";
 import { inspectGrid } from "./calibration/useGridEdits";
 import { useVerifiedGrid } from "./calibration/VerifiedGrid";
@@ -550,6 +550,7 @@ export default function Workspace({
       view={finishView}
       car={result?.bird ? result.cars[0] : undefined}
       cars={result?.bird === finishView ? result.cars : undefined}
+      automatic={result?.bird === finishView ? automaticLine(result) : undefined}
       hasLine={hasLine}
       onClose={closeDialog}
       onCamera={() => {
