@@ -46,7 +46,7 @@ In **Lap Analysis**, set the cursor to **16.9 m** and enable **Lat G** and **Lon
 
 Choose a corner below **Distance traces**. Compare where the speed starts falling, the minimum speed and where it rises again. A driver who slows earlier may still carry more speed onto the next straight. The video shows motion and cannot distinguish lifting off from applying the brakes.
 
-For a summary across passes, open the working recording and choose **All tools → Session details → Braking**. Dots farther left indicate earlier slowing. Look at the spread as well as the average. Two laps suggest a question to investigate. Record more laps to test it.
+Two laps suggest a question to investigate. Record more laps to test it.
 
 ## 4. Build an ideal lap
 
@@ -60,7 +60,7 @@ In **Run overview**, choose **Green**. The **Sector potential** table shows that
 
 Green’s ideal lap is quicker than Red’s best recorded lap. Green has yet to put those three sectors together in one pass. For the next session, try to repeat the entry from lap 2 without giving up the exit from lap 1.
 
-Keep the camera and finish line fixed. Record at least four crossings to get three complete laps. **All tools → Session details → Consistency** lets you compare multiple passes. The consistency score needs three clean laps.
+Keep the camera and finish line fixed. Record at least four crossings to get three complete laps. Check those laps in **Run overview** and choose **Compare laps** to overlay the passes.
 
 ## 5. Check the records
 
@@ -82,7 +82,7 @@ To try the calibrated setup, follow the [clip and car selection instructions](Pr
 
 ### Read a sample export
 
-Choose **All tools → Export → Lap times**. These are the two laps from the calibrated example, shown side by side with times rounded to milliseconds.
+Choose **Export → Lap times** in the analysis header. These are the two laps from the calibrated example, shown side by side with times rounded to milliseconds.
 
 | CSV field | Green | Red |
 | --- | ---: | ---: |

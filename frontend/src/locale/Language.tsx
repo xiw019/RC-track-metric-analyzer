@@ -82,7 +82,6 @@ const patterns: [RegExp, string][] = [
   [/^Remove exclusion (\d+)$/, "移除排除区 $1"],
   [/^Stop following (.+)$/, "停止追踪 $1"],
   [/^Name of car (\d+)$/, "车名 $1"],
-  [/^Select (.+) for telemetry$/, "查看 $1 的 Telemetry"],
   [/^(\d+) laps$/, "$1 圈"],
 ];
 export function tr(value: string): string {

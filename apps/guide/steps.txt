@@ -57,8 +57,8 @@ your times. Select one lap to replay it in Lap Analysis.
 4   Finish
 
     With a map, choose Place the line while tracking runs. If you skipped
-    the scale or tracking has finished, choose All tools, then Track,
-    then Move the finish line. Without a map, use the camera view.
+    the scale or tracking has finished, open Run analysis and choose
+    Finish line. Without a map, use the camera view.
 
     Pick a clear straight that every car passes once per lap. Drag from
     one edge of the lane to the other. Move A or B if the line reaches a
@@ -106,9 +106,9 @@ REVIEW A RUN
     video for playback. Before tracking again, export the measurements
     you want to keep.
 
-    From the Run, choose All tools. Open Session details
-    for Braking and Consistency. Under Export, choose Lap times or
-    Frame data for CSV and Full analysis for JSON. Speeds stay in km/h.
+    From the Run, choose Export. Choose Lap times or Frame data for
+    CSV and Full analysis for JSON. Speeds stay in km/h. Choose Tracking
+    to rename a car or repair a gap in its saved path.
 
     Switch between English and Simplified Chinese in the top bar.
 

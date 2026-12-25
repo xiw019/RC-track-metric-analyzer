@@ -72,7 +72,7 @@ const lessons = {
       <>
         <p>
           With a map, choose <b>Place the line</b> while tracking runs.
-          If you skipped the scale or tracking has finished, open <b>All tools</b> and choose <b>Move the finish line</b>.
+          If you skipped the scale or tracking has finished, open <b>Run analysis</b> and choose <b>Finish line</b>.
         </p>
         <p>
           Drag from A to B on a clear straight. Stop at the opposite edge
