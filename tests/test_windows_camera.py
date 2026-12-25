@@ -462,6 +462,8 @@ class CameraTests(unittest.TestCase):
             self.assertEqual(self.client.post('/api/live/stop', json={'save': False}).status_code, 409)
             marks = dict(area=[[1, 1], [1279, 1], [1279, 719], [1, 719]], finish=[[640, 5], [640, 250]])
             self.client.put('/api/live/marks', json=marks).raise_for_status()
+            # Only a manual recording keeps a marks file. A Run keeps its confirmed finish in the library.
+            self.assertFalse(list((self.root / 'users/local').glob('live*.json')))
             self.client.post('/api/live/arm').raise_for_status()
             self.assertEqual(self.client.put('/api/live/marks', json=marks).status_code, 409)
             self.assertEqual(self.client.post('/api/activities/' + self.session['id'] + '/trash',

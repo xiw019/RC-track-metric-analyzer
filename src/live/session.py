@@ -62,12 +62,7 @@ class LiveSession:
         # Automatic timing always writes into the one Run reserved for this capture.
         self.run = practice.store.run if practice else None
         self.finish_scope = finish_scope
-        self._prior = {}
-        if self.run and device:
-            if finish_scope and setup.get('scope') == finish_scope:
-                self._prior = setup
-            elif 'scope' not in setup and setup.get('session') == activity_id:
-                self._prior = setup
+        self._prior = setup if finish_scope and setup.get('scope') == finish_scope else {}
         self._clock = deque(maxlen=60)
         self._boxes = ()
         self._elapsed = self._offset = 0.

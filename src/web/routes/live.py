@@ -238,18 +238,19 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             return practice_archive.save(ActivityWorkspace(store, username).catalogue, body.limit, body.revision)
 
     def initial_marks(username, activity, device, scope):
-        # Pinned revisions share a camera setup. Other Sessions keep their own.
-        finish_scope = None
-        if scope and device:
-            revision = activity.track_revision_id
-            finish_scope = f'revision:{revision}' if revision else f'session:{activity.id}'
-            try:
-                marks = tracks.live_finish(username, finish_scope, device.id)
-                if marks is not None:
-                    return finish_scope, marks
-            except (HTTPException, ValueError):
-                log.warning('Could not load a saved finish', exc_info=True)
-        return finish_scope, read_optional(home(username) / LiveSession.marks_name(device)) or {}
+        if not scope:
+            # A manual recording starts from the last marks drawn on this camera.
+            return None, read_optional(home(username) / LiveSession.marks_name(device)) or {}
+        if not device:
+            return None, {}
+        # A Run reuses only a confirmed finish. Pinned revisions share it. Other Sessions keep their own.
+        revision = activity.track_revision_id
+        finish_scope = f'revision:{revision}' if revision else f'session:{activity.id}'
+        try:
+            return finish_scope, tracks.live_finish(username, finish_scope, device.id) or {}
+        except (HTTPException, ValueError):
+            log.warning('Could not load a saved finish', exc_info=True)
+            return finish_scope, {}
 
     @app.post('/api/live/start', status_code=201)
     def start(body: LiveStart, username=current_user):
@@ -361,7 +362,8 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         with camera.command(capture_id, preview_id=preview_id) as session:
             saved = session.set_marks(body.area, body.finish, track_id=track_id, begin=begin, capture_id=capture_id)
             remember_finish(username, session, saved)
-            store.atomic_json(home(username) / session.marks_name(session.device), body.model_dump())
+            if not session.run:
+                store.atomic_json(home(username) / session.marks_name(session.device), body.model_dump())
         if session.run and track_id and begin:
             try:
                 _, query = session.floor(track_id, active=True)

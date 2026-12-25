@@ -65,13 +65,13 @@ class LiveTrackTests(unittest.TestCase):
         self.enterContext(patch.object(LiveSession, '_receive'))
         store = Mock(scope=scope, run=SimpleNamespace(id='run', name='Morning'))
         session = LiveSession(folder, 'session', setup or {}, device=CameraDevice('Test', '@test'),
-                              practice=Continuous(store, 'data'))
+                              practice=Continuous(store, 'data'), finish_scope='session:session')
         self.addCleanup(session.stop)
         session._arrived(0, 0, scene())
         return session
 
     def test_confirmed_finish_is_scoped_to_matching_camera_view_and_session(self):
-        setup = dict(session='session', anchors=metric(scene()).check.anchors(),
+        setup = dict(scope='session:session', anchors=metric(scene()).check.anchors(),
                      finish=[[100, 100], [200, 100]])
         for scope in ('all', 'selected'):
             session = self.session(scope, setup)
@@ -80,7 +80,9 @@ class LiveTrackTests(unittest.TestCase):
                 session._scan.join(2)
             self.assertTrue(session.status()['tracking'])
             self.assertEqual(session.practice.selected_only, scope == 'selected')
-        for other in (dict(setup, session='other'), dict(setup, anchors=[[1, 2]])):
+        legacy = dict(setup, session='session')
+        del legacy['scope']
+        for other in (dict(setup, scope='session:other'), legacy, dict(setup, anchors=[[1, 2]])):
             session = self.session('all', other)
             with patch('src.live.session.scan_track', return_value=metric(scene())):
                 session.detect_track()
