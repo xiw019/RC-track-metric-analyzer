@@ -333,6 +333,7 @@ export const zh: Readonly<Record<string, string>> = {
   "Restored your setup from this session.": "已恢复本次的设置。",
   "Tracking complete.": "追踪完成。",
   "Canceled. Previous results were kept.": "已取消，原结果保留。",
+  "Canceled. No results were saved.": "已取消，未保存任何结果。",
   "Moving the start clears the current car boxes. Select cars again on the new start frame? Saved results will stay intact.":
     "移动起点会清除当前选框。要从新起点重新选车吗？已保存的成绩不受影响。",
   "Back on the first calibration frame. Mark the remaining points here.":

@@ -112,7 +112,9 @@ export default function Workspace({
   const { refreshReport, renameResult, invalidate } = useReportRefresh(initial, setReport);
   const { job, submit, cancel } = useTrackingJob(initial, busy, {
     failed: feedback.fail,
-    cancelled: () => feedback.notify("Canceled. Previous results were kept."),
+    cancelled: () => feedback.notify(result
+      ? "Canceled. Previous results were kept."
+      : "Canceled. No results were saved."),
     complete: showCompleted,
     conflict: invalidate,
   });
