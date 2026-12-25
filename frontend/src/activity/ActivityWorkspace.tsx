@@ -38,7 +38,7 @@ import { SessionForm, EventForm, type VideoUpload } from "./ActivityForms";
 import TrackLibrary from "./TrackLibrary";
 import SessionView, { type Panel } from "./SessionView";
 import { SessionRail, Welcome } from "./SessionRail";
-import { readSession, useActivityCatalogue, type LibraryCache } from "./useActivityCatalogue";
+import { readSession, useActivityCatalogue } from "./useActivityCatalogue";
 import type { SessionNavigation } from "./useSessionNavigation";
 import { focusRun } from "./runReturn";
 import CameraSessionRecovery from "./CameraSessionRecovery";
@@ -55,7 +55,6 @@ const LiveCamera = lazy(() => import("../live/LiveCamera"));
 type Props = {
   desktop: boolean;
   navigation: SessionNavigation;
-  libraryCache: LibraryCache;
   jobs: ActiveJob[];
   disabled: boolean;
   recover?: (match?: Recovery) => void;
@@ -71,7 +70,6 @@ function writeSession(owner: Activity | undefined, path: string, body: object, m
 export default function ActivityWorkspace({
   desktop,
   navigation,
-  libraryCache,
   jobs,
   disabled,
   recover,
@@ -86,7 +84,7 @@ export default function ActivityWorkspace({
     catalogue, item, session, recovery, updateSession, replaceSession, removeSession,
     events, eventsById, tracks, updateEvent, updateTrack,
     homeReady, loadError, refreshCatalogue,
-  } = useActivityCatalogue(libraryCache, selected, jobs, !view && tab === "sessions");
+  } = useActivityCatalogue(selected, jobs, !view && tab === "sessions");
   const items = catalogue ?? [];
   const [active, setActive] = useState<Panel | TrashPanel>();
   const inTrash = active?.kind === "confirm" || active?.kind === "list";

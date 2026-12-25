@@ -1,5 +1,5 @@
 import { useExclusive } from "./useExclusive";
-import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { FeedbackBanner } from "./flow/Feedback";
 import { LanguageSwitch } from "./locale/Language";
 import {
@@ -10,6 +10,7 @@ import {
   Settings as Gear,
 } from "lucide-react";
 import { api } from "./api";
+import { useResource } from "./useResource";
 import type { Draft } from "./library/drafts";
 import {
   type DeviceInfo,
@@ -29,7 +30,7 @@ import {
   type Recovery,
   runChoices,
 } from "./activity/model";
-import type { LibraryCache } from "./activity/useActivityCatalogue";
+import { forgetLibraries } from "./activity/useActivityCatalogue";
 import { useSessionNavigation } from "./activity/useSessionNavigation";
 
 import { initialNavigation } from "./flow/navigation";
@@ -69,7 +70,6 @@ function useOpenEditor() {
 
 export default function App() {
   const navigation = useSessionNavigation();
-  const libraryCache: LibraryCache = useRef(null);
   const { editor, setEditor, setReport } = useOpenEditor();
   const [jobs, setJobs] = useState<ActiveJob[]>([]);
   // All entry paths, including an import that is still saving, capture the
@@ -97,18 +97,9 @@ export default function App() {
   const prefs = usePreferences();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [appOptions, setAppOptions] = useState(enginePreferences);
-  const [device, setDevice] = useState<DeviceInfo | null>();
-  const probeError = device === null ? "Hardware check failed. CPU tracking is available." : "";
-  useEffect(() => {
-    if (!user) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    api<DeviceInfo>("/device", { signal }).then(
-      (info) => { if (!signal.aborted) setDevice(info); },
-      () => { if (!signal.aborted) setDevice(null); },
-    );
-    return () => controller.abort();
-  }, [user]);
+  const probe = useResource(!!user && ((signal) => api<DeviceInfo>("/device", { signal })), user);
+  const device = probe.error ? undefined : probe.data;
+  const probeError = probe.error ? "Hardware check failed. CPU tracking is available." : "";
   const disabled = locked || !!operation;
   async function load(choice: Parameters<typeof openRecording>[0]) {
     const { signal } = reads;
@@ -291,12 +282,11 @@ export default function App() {
                 run(async () => {
                   await api("/logout", { method: "POST" });
                   drafts.clear();
-                  libraryCache.current = null;
+                  forgetLibraries();
                   cancelRecovery();
                   setEditor(undefined);
                   navigation.reset();
                   guide.stop();
-                  setDevice(undefined);
                   setUser(null);
                 })
               }
@@ -332,7 +322,6 @@ export default function App() {
               <ActivityWorkspace
                 desktop={user.desktop}
                 navigation={navigation}
-                libraryCache={libraryCache}
                 jobs={jobs}
                 disabled={loading || settingsOpen || jobs.length > 0}
                 cancelRecovery={cancelRecovery}

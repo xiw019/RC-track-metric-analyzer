@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSnapshot } from "../useSnapshot";
+import { useResource } from "../useResource";
 import { readSession } from "./useActivityCatalogue";
 import { cameraRead } from "../live/cameraRead";
 import type { Activity } from "./model";
@@ -17,7 +17,7 @@ export default function CameraSessionRecovery({
   rejoin,
   onLoaded,
 }: Props) {
-  const { data: session, error, retry } = useSnapshot(async (signal) => {
+  const { data: session, error, retry } = useResource(async (signal) => {
     if (sessionId) return readSession(sessionId, AbortSignal.any([signal, AbortSignal.timeout(10000)]));
   });
   const [retrying, setRetrying] = useState(false);

@@ -1,48 +1,29 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { api } from "../api";
+import { useResource } from "../useResource";
 import "./photoArchive.css";
 
 type Archive = { count: number; limit: number | null; revision: number };
 const path = "/live/photo-archive";
 
 export default function PhotoArchive({ disabled }: { disabled: boolean }) {
-  const [archive, setArchive] = useState<Archive | null>();
-  const [attempt, reload] = useState(0);
+  const { data: archive, error: unavailable, retry: refresh, set: setArchive } = useResource((signal) =>
+    api<Archive>(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]), cache: "no-store" }));
   const [limited, setLimited] = useState(false);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
 
+  const onFocus = useEffectEvent(() => {
+    if (!dialog.current?.open) refresh();
+  });
   useEffect(() => {
-    const controller = new AbortController();
-    const signal = AbortSignal.any([
-      controller.signal,
-      AbortSignal.timeout(10000),
-    ]);
-    api<Archive>(path, { signal, cache: "no-store" })
-      .then((data) => {
-        if (!signal.aborted) setArchive(data);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setArchive(null);
-      });
-    function onFocus() {
-      if (!dialog.current?.open) refresh();
-    }
     window.addEventListener("focus", onFocus);
-    return () => {
-      controller.abort();
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [attempt]);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
 
-  function refresh() {
-    setArchive(undefined);
-    reload((n) => n + 1);
-  }
-
-  if (archive === null)
+  if (unavailable)
     return (
       <div className="photoArchive">
         <span role="status">Photo limit unavailable.</span>
