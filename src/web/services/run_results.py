@@ -106,7 +106,7 @@ def _live_cars(db, workspace, session, runs):
         identity = row['vehicle_id']
         # The Live clock never times across a gap, so a passage is never estimated.
         laps = [dict(number=lap['number'], duration=lap['duration'], start=lap['at'] - lap['duration'],
-                     end=lap['at'], estimated=False, missed=None, sectors=None) for lap in row['laps']]
+                     end=lap['at'], estimated=False, missed=lap['missed'], sectors=lap['sectors']) for lap in row['laps']]
         journal.setdefault(row['run'], []).append(_car(
             row['id'], row['run'], link=None, vehicle_id=identity, vehicle=row['vehicle'],
             name=directory.name(identity), review=row['review'], reason=row['reason'],
@@ -172,14 +172,14 @@ def standings(workspace, session):
 
 def _live_state(db, run):
     """Whether a Live Run is still being written, and the geometry of its latest Stint."""
-    open_run = db.execute('SELECT reason IS NULL FROM practice_runs WHERE id=?', (run,)).fetchone()[0]
+    open_run, length = db.execute('SELECT reason IS NULL, length FROM practice_runs WHERE id=?', (run,)).fetchone()
     row = db.execute("""SELECT projection FROM stints
         WHERE run=? AND projection IS NOT NULL ORDER BY rowid DESC LIMIT 1""", (run,)).fetchone()
     geometry = json.loads(row[0]) if row else {}
     mapped = 'matrix' in geometry
     return dict(open=bool(open_run), calibrated=mapped, track_detected=mapped and bool(geometry.get('area')),
                 finish=dict(placed=len(geometry.get('finish') or ()) == 2, default=bool(geometry.get('default'))),
-                lap_length=None)
+                lap_length=length)
 
 
 def _recorded_state(db, link, analysis):

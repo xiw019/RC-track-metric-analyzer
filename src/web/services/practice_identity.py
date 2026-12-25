@@ -94,8 +94,9 @@ def history(db, session, runs=None):
     if not records:
         return []
     keys = (json.dumps(list(records)),)
-    for stint, number, at, duration in db.execute("""
-            SELECT stint, number, at, duration FROM passages
+    for stint, number, at, duration, missed, sectors in db.execute("""
+            SELECT stint, number, at, duration, missed, sectors FROM passages
             WHERE stint IN (SELECT value FROM json_each(?)) ORDER BY stint, number""", keys):
-        records[stint]['laps'].append(dict(number=number, at=at, duration=duration))
+        records[stint]['laps'].append(dict(number=number, at=at, duration=duration, missed=missed,
+                                           sectors=json.loads(sectors) if sectors else None))
     return list(records.values())

@@ -371,7 +371,8 @@ class LiveGoldenTests(unittest.TestCase):
             self.assertEqual((car['id'], car['on_track'], car['review']), (entry['id'], False, entry['review']))
             self.assertEqual([(lap['number'], lap['duration'], lap['start'], lap['estimated'], lap['missed'],
                                lap['sectors']) for lap in metrics['laps']],
-                             [(n + 1, lap, start + sum(laps[:n]), False, None, None) for n, lap in enumerate(laps)])
+                             # The fixture saves one position per second, too few to observe a frame.
+                             [(n + 1, lap, start + sum(laps[:n]), False, lap, None) for n, lap in enumerate(laps)])
 
 
 class ParityTests(unittest.TestCase):
@@ -387,7 +388,7 @@ class ParityTests(unittest.TestCase):
         for a, b, expected in zip(durations(live), durations(recorded), LAPS, strict=True):
             self.assertAlmostEqual(a, b, delta=1 / FPS)
             self.assertAlmostEqual(a, expected, delta=1 / FPS)
-        # One contract for both inputs. The capture is still open, and it has laps but no motion yet.
+        # One contract for both inputs. The capture is still open, and it has laps but no floor scale.
         measured = get(f"/activities/{session}/runs/{recorded['run']}/metrics").json()
         timed = get(f"/activities/{key}/runs/{live['run']}/metrics").json()
         assert_contract(self, timed)
@@ -396,7 +397,7 @@ class ParityTests(unittest.TestCase):
         self.assertEqual(a['laps'], b['laps'])
         for name in ('last', 'best', 'average'):
             self.assertAlmostEqual(a[name], b[name], delta=1 / FPS)
-        self.assertEqual([a[name] for name in SUMMARY[5:]], [None] * 6)
+        self.assertEqual([a[name] for name in SUMMARY[5:]], [None] * 5 + [1.])
         for x, y in zip(timed['laps'], measured['laps'], strict=True):
             self.assertAlmostEqual(x['start'], y['start'], delta=1 / FPS)
 

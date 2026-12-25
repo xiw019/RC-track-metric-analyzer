@@ -486,7 +486,7 @@ class LiveSession:
             result['unlinked_clips'] = p.store.unlinked_clips
         if self._track_state:
             result['track'] = self._map.describe(result) if self._map else dict(state=self._track_state)
-        result['now'] = now_rows(result['cars'])
+        result['now'] = now_rows(result['cars'], self.practice.store.projection)
         for car in result['cars']:
             car.pop('trail', None)
 

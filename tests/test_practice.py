@@ -3,6 +3,7 @@
 from datetime import date
 from itertools import permutations, product
 from pathlib import Path
+import json
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -65,7 +66,12 @@ class PracticeTests(unittest.TestCase):
             angle = np.pi * i / 30
             board = engine.step(i / 30, [Observation((630 + 120 * np.sin(angle), 350 - 120 * np.cos(angle), 20, 20))])
         speed = 1.2 * np.pi * 3.6
-        self.assertAlmostEqual(now_rows(board)[0]['speed'], speed, delta=.1)
+        now, = now_rows(board, self.store.projection)
+        self.assertAlmostEqual(now['speed'], speed, delta=.1)
+        # The centripetal acceleration of the circle, v²/r.
+        g = 1.2 * np.pi**2 / 9.80665
+        self.assertAlmostEqual(now['g_lat'], g, delta=.02)
+        self.assertAlmostEqual(now['g_long'], 0, delta=.02)
         engine.place([(640, 400), (640, 700)])
         engine.close('stopped')
         car, = read_history(self.store)
@@ -76,7 +82,41 @@ class PracticeTests(unittest.TestCase):
         with self.store.catalogue.transaction() as db:
             first, last = db.execute('SELECT min(at), max(at) FROM positions').fetchone()
         self.assertAlmostEqual(car['summary']['distance'], 1.2 * np.pi * (last - first), delta=.1)
-        self.assertIsNone(car['summary']['peak_g'])
+        self.assertAlmostEqual(car['summary']['peak_g'], g, delta=.02)
+
+    def test_live_laps_get_sectors_like_a_recording(self):
+        self.store.projection = dict(id='view', ppm=100., matrix=np.eye(3).tolist(), lens=None)
+        engine = Practice(self.store, [(640, 0), (640, 300)])
+        # Each lap is a little faster, and uneven capture times must not matter.
+        rng, at, turn = np.random.default_rng(1), 0., 0.
+        while turn < 7.5:
+            step = 1 / 30 + rng.uniform(-.004, .004)
+            at, turn = at + step, turn + step / (4 - .1 * int(turn))
+            angle = 2 * np.pi * turn
+            engine.step(at, [Observation((630 + 120 * np.sin(angle), 350 - 120 * np.cos(angle), 20, 20))])
+        engine.close('stopped')
+
+        def saved():
+            with self.store.catalogue.transaction() as db:
+                laps = [dict(row, sectors=json.loads(row['sectors'])) for row in db.execute(
+                    'SELECT number, duration, missed, sectors FROM passages ORDER BY number')]
+                return laps, db.execute('SELECT length FROM practice_runs').fetchone()[0]
+        laps, length = saved()
+        self.assertGreaterEqual(len(laps), 5)
+        # Smoothing shortens both ends of the reference, as it does for a recording.
+        self.assertAlmostEqual(length, 2 * np.pi * 1.2, delta=.25)
+        for lap in laps:
+            for sector in lap['sectors']:
+                self.assertAlmostEqual(sector, lap['duration'] / 3, delta=.06)
+            self.assertEqual(lap['missed'], 0)
+        self.store.end_run('stopped')
+        laps, length = saved()
+        car, = read_history(self.store)
+        # Smoothing shortens both ends of the reference, as it does for a recording.
+        self.assertAlmostEqual(length, 2 * np.pi * 1.2, delta=.25)
+        self.assertAlmostEqual(car['summary']['ideal'], sum(map(min, zip(*(lap['sectors'] for lap in laps)))))
+        self.assertLessEqual(car['summary']['ideal'], car['summary']['best'] + 1e-6)
+        self.assertAlmostEqual(car['summary']['observed'], 1, delta=.01)
 
     def test_a_lone_car_hidden_for_a_moment_keeps_its_stint(self):
         # In 1.2 s the car covers a fifth of the 6 s lap, beyond the search radius at its last position.

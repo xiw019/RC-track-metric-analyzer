@@ -134,7 +134,7 @@ def _assignments(db):
 def _journal(db):
     db.execute("""CREATE TABLE practice_runs (
         id TEXT PRIMARY KEY, session TEXT NOT NULL, started REAL,
-        created TEXT DEFAULT CURRENT_TIMESTAMP, reason TEXT,
+        created TEXT DEFAULT CURRENT_TIMESTAMP, reason TEXT, length REAL,
         FOREIGN KEY(session, id) REFERENCES runs(session, id))""")
     # projection is the JSON camera geometry that timed the Stint. shell is the newest
     # vehicle_shells event at admission, so a later paint job never claims an older photo.
@@ -144,8 +144,11 @@ def _journal(db):
     # One lap of a Stint. It started at at - duration and is never estimated, because
     # the Live clock does not time across a gap. The writer stores the Stint's
     # metrics.car_summary in stints.summary with each passage and when the car leaves.
+    # missed and sectors have the meaning they have in lap, and practice_runs.length the
+    # meaning of analysis.length. live_measures sets them.
     db.execute("""CREATE TABLE passages (
-        stint TEXT NOT NULL REFERENCES stints(id), number INTEGER, at REAL, duration REAL, PRIMARY KEY(stint, number))""")
+        stint TEXT NOT NULL REFERENCES stints(id), number INTEGER, at REAL, duration REAL,
+        missed INTEGER, sectors TEXT, PRIMARY KEY(stint, number))""")
     db.execute("""CREATE TABLE positions (
         stint TEXT, at REAL, x REAL, y REAL, width REAL, height REAL,
         PRIMARY KEY(stint, at)) WITHOUT ROWID""")
