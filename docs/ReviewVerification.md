@@ -20,6 +20,34 @@ Baseline at 94622bc by the git archive count is 47,410 production lines. Python 
 
 **Browser fixtures.** `cameraSession.browser.mjs` failed intermittently because the paused Playwright clock slipped back by one second. The page timers polled on time. `runDashboard.mjs` hit its time limit after all checks had passed because Chrome hung while closing. Both are fixed in the tests.
 
+### Recorded laps on the rebuilt system
+
+Measured on 25 December 2026 on a Mac with the CPU engine, from upload to stored laps. Each run used automatic calibration, automatic limits, the first car found and the default line. The clips are private.
+
+| Clip | Length | Recognition | Tracking | Seen | Laps in seconds |
+| --- | --- | --- | --- | --- | --- |
+| IMG_0159 | 30.0 s | 2.5 s | 7.1 s | 99% | 5.364, 5.059, 5.329, 5.256 |
+| IMG_0164 | 38.4 s | 3.0 s | 80.8 s | 76% | Two spans without a time |
+| IMG_0170 | 44.2 s | 3.3 s | 26.0 s | 100% | 5.558, 5.416, 5.439, 5.408, 5.466, 5.344 |
+| IMG_0173 | 48.3 s | 5.1 s | 29.4 s | 100% | 5.191, 5.293, 5.308, 5.560, 5.311, 5.231, 5.261 |
+| IMG_0174 | 39.4 s | 2.6 s | 26.2 s | 100% | 5.373, 5.251, 5.335, 5.305, 6.490 |
+| IMG_0175 | 58.1 s | 4.1 s | 45.2 s | 100% | 5.322, 5.199, 5.318, 5.227, 5.081, 5.299, 5.497, 5.288, 5.173 |
+
+Every lap equals the export taken before R68 to the millisecond. The exceptions are the two spans of IMG_0164, 10.641 s and 15.977 s. The car was lost in both, so R68 removed their times.
+
+**Live motion, R73.** The same clips ran through the Live receiver, detector, clock and writer in place of a camera. Both columns come from the stored metrics.
+
+| IMG_0170 | Recording | Live |
+| --- | --- | --- |
+| Laps, best, average | 6, 5.34 s, 5.44 s | 6, 5.34 s, 5.44 s |
+| Peak speed | 29.70 km/h | 29.72 km/h |
+| Average speed | 14.31 km/h | 13.33 km/h |
+| Distance | 176.1 m | 170.4 m |
+
+Live starts after recognition and admission, so its distance is shorter. The test source repeats the last picture after the clip ends, which lowers the average speed. On IMG_0159 Live split the car into two Stints with one lap each, because the car was hidden. Their peaks were 26.2 and 26.6 km/h against 27.6 km/h in the recording.
+
+**Checks.** 779 Python tests passed with two skipped, 208 client tests passed, and the three Chrome fixtures passed. A physical camera, Windows, the packaged application and CUDA were not tested.
+
 ## Workspace and import cleanup from 488ce18
 
 At 4d3ec94, the 34 production files changed by 316 insertions and 451 deletions. Using the same git archive count, the total fell from 47,545 to 47,410. Python fell from 18,330 to 18,316, TypeScript from 8,444 to 8,400 and TSX from 19,520 to 19,443. JavaScript stayed at 1,251 and CSS at 9,980. Tests gained 85 lines.

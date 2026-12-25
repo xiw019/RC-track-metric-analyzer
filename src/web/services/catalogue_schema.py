@@ -143,7 +143,7 @@ def _journal(db):
         profile TEXT, reason TEXT, summary TEXT, projection TEXT, shell INTEGER NOT NULL DEFAULT 0)""")
     # One lap of a Stint. It started at at - duration and is never estimated, because
     # the Live clock does not time across a gap. The writer stores the Stint's
-    # metrics.car_summary in stints.summary with each passage.
+    # metrics.car_summary in stints.summary with each passage and when the car leaves.
     db.execute("""CREATE TABLE passages (
         stint TEXT NOT NULL REFERENCES stints(id), number INTEGER, at REAL, duration REAL, PRIMARY KEY(stint, number))""")
     db.execute("""CREATE TABLE positions (

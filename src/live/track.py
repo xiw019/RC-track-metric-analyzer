@@ -6,7 +6,7 @@ import secrets
 import cv2
 import numpy as np
 
-from ..analysis.metrics import CHORD, LIVE_GAP, Chord, floor_points
+from ..analysis.metrics import floor_points
 from ..core.grid_detection import detect_grid
 from ..core.tile_fit import camera_pixels, fit_tiles
 from ..core.track_limits import detect_limits
@@ -162,13 +162,7 @@ class TrackMap:
         for car in status['cars']:
             recent = car.get('trail')
             if recent and car['position'] and car['position']['observed']:
-                xy = self.project([p for t, p in recent])
-                trails[str(car['id'])] = xy
-                chord = Chord(LIVE_GAP)
-                for (t, _), point in zip(recent[-CHORD - 1:], xy[-CHORD - 1:]):
-                    speed, _ = chord.push(t, (point[0] / self.ppm, point[1] / self.ppm))
-                if speed is not None:
-                    car['speed'] = round(speed, 2)
+                trails[str(car['id'])] = self.project([p for t, p in recent])
         return dict(state='ready', id=self.id, reviewed=self.reviewed, width=self.width, height=self.height,
                     ppm=self.ppm, positions=dict(zip(positions, points)), trails=trails,
                     finish=self.project(status['finish']))

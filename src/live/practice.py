@@ -8,6 +8,7 @@ from math import dist
 
 import numpy as np
 
+from ..analysis.metrics import Motion
 from ..analysis.timing import CONTINUOUS, LIVE, Clock, measured_finish
 from ..domain.livery import AppearanceMemory, matches_route_view
 from ..domain.practice import (ABSENCE, PREDICTION_HORIZON, REJOIN, Attendance,
@@ -61,6 +62,8 @@ class Stint:
     # Kept only until the Run has a line.
     path: deque = field(default_factory=lambda: deque(maxlen=PATH))
     checked: float = -RECHECK
+    motion: Motion = field(default_factory=Motion)
+    speed: float | None = None    # km/h at the last position
 
     def lap(self, passage):
         self.count += 1
@@ -83,23 +86,29 @@ class Stint:
                 self.trail.popleft()
             self.trail.append((at, observation.center))
         store.sample(self.id, at, observation.box)
+        floor = floor_metres([observation.center], store.projection)
+        self.speed = self.motion.push(at, floor[0]) if floor else None
         if self.gate.line is None:
             if self.path and at - self.path[-1][0] > LIVE.gap:
                 self.path.clear()
             self.path.append((at, observation.center, max(observation.box[2:])))
         lap = self.gate.observe(at, observation.center)
         if lap and lap.whole:
-            store.flush(lap=(self.id, self.count + 1, lap.at, lap.duration))
+            store.flush(lap=(self.id, self.count + 1, lap.at, lap.duration), motion=motion_of([self]))
             self.lap(lap)
+
+
+def motion_of(records):
+    return [(record.id, record.motion.summary()) for record in records]
 
 
 def now_rows(board):
     """The live reading of each car on the board, in the names of the Run metrics contract.
 
-    car is the Stint that the stored metrics list. Speed needs a floor scale. The
-    acceleration and G channels wait for Live motion metrics.
+    car is the Stint that the stored metrics list. Speed needs a floor scale.
+    Acceleration and G need evenly spaced frames, so a Live capture has none.
     """
-    return [dict(car=car['stint'], lap=car['count'] + 1, elapsed=car['current'], speed=car.get('speed'),
+    return [dict(car=car['stint'], lap=car['count'] + 1, elapsed=car['current'], speed=car['speed'],
                  accel=None, g_long=None, g_lat=None, g_total=None, observed=car['position']['observed'])
             for car in board]
 
@@ -318,6 +327,7 @@ class Practice:
             start = record.gate.start
             board.append(dict(id=record.vehicle, stint=record.id, name=f'Car {record.vehicle}', best=record.best,
                               laps=list(record.recent), count=record.count, review=record.review,
+                              speed=record.speed if observed else None,
                               current=at - start.at if start is not None and observed else None,
                               position=dict(bbox=car.observation.box, observed=observed)))
             if self.store.projection and observed:
@@ -419,7 +429,7 @@ class Practice:
     def _depart(self, left):
         if left:
             records = sorted((self.stints[k] for k in left), key=lambda s: (s.track.seen, s.vehicle), reverse=True)
-            self.store.flush(leaving=[s.id for s in records], reason='absent')
+            self.store.flush(leaving=[s.id for s in records], reason='absent', motion=motion_of(records))
             for key in left:
                 del self.stints[key]
             if self._on_depart:
@@ -442,7 +452,8 @@ class Practice:
 
     def close(self, reason):
         self._save_pending()
-        self.store.flush(leaving=[s.id for s in self.stints.values()], reason=reason)
+        self.store.flush(leaving=[s.id for s in self.stints.values()], reason=reason,
+                         motion=motion_of(self.stints.values()))
         self.stints.clear()
         self.candidates.clear()
         self._identifying = ()

@@ -57,6 +57,27 @@ class PracticeTests(unittest.TestCase):
         self.store.prepare()
         self.store.begin_run('all')
 
+    def test_a_floor_scale_adds_speed_and_distance_that_a_new_line_keeps(self):
+        # 100 px is one metre. The car drives a circle of 1.2 m radius in 2 s.
+        self.store.projection = dict(id='view', ppm=100., matrix=np.eye(3).tolist(), lens=None)
+        engine = Practice(self.store, [(640, 0), (640, 300)])
+        for i in range(240):
+            angle = np.pi * i / 30
+            board = engine.step(i / 30, [Observation((630 + 120 * np.sin(angle), 350 - 120 * np.cos(angle), 20, 20))])
+        speed = 1.2 * np.pi * 3.6
+        self.assertAlmostEqual(now_rows(board)[0]['speed'], speed, delta=.1)
+        engine.place([(640, 400), (640, 700)])
+        engine.close('stopped')
+        car, = read_history(self.store)
+        self.assertGreaterEqual(car['summary']['laps'], 2)
+        self.assertAlmostEqual(car['summary']['peak_speed'], speed, delta=.1)
+        self.assertAlmostEqual(car['summary']['average_speed'], speed, delta=.1)
+        # The distance covers the saved positions, which start at admission.
+        with self.store.catalogue.transaction() as db:
+            first, last = db.execute('SELECT min(at), max(at) FROM positions').fetchone()
+        self.assertAlmostEqual(car['summary']['distance'], 1.2 * np.pi * (last - first), delta=.1)
+        self.assertIsNone(car['summary']['peak_g'])
+
     def test_manual_view_supports_paths_without_inventing_speed(self):
         data = lap_trace([(1, 90, 20), (1.1, 96, 23)], 1,
                          dict(id='manual', width=1280, height=720, area=[], finish=[]))

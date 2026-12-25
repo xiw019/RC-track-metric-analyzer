@@ -1,7 +1,8 @@
 import math
 import unittest
 
-from src.analysis.metrics import SUMMARY, Chord, analyse_race, car_summary, held, vehicle_summaries
+from src.analysis.metrics import (LIVE_GAP, SUMMARY, Chord, Motion, analyse_race,
+                                  car_summary, held, measure, motion_summary, vehicle_summaries)
 
 
 def oval_car(car_id, lap_times, fps=30, slow_corner=True):
@@ -69,10 +70,36 @@ class LapStatsTests(unittest.TestCase):
 
 
 class SummaryTests(unittest.TestCase):
-    def test_a_live_car_gets_lap_values_and_no_motion(self):
+    def test_a_car_without_a_floor_scale_gets_lap_values_only(self):
         summary = car_summary([10.0, 10.2])
         self.assertEqual(tuple(summary), SUMMARY)
         self.assertEqual([summary[k] for k in SUMMARY[5:]], [None] * 6)
+
+    def test_live_motion_agrees_with_a_recording_of_the_same_drive(self):
+        # 30 frames a second at 5 m/s, with 7 m/s for one second.
+        x, rows, live = 0., [], Motion()
+        for frame in range(120):
+            x += (7 if 40 <= frame < 70 else 5) / 30
+            rows.append(dict(frame=frame, observed=True, x=x, y=0.))
+            live.push(100 + frame / 30, (x, 0.))
+        distance = measure(rows, 30, lambda row, frame: (row['x'], row['y']), True)
+        recorded = motion_summary(rows, 30, distance)
+        for key, value in live.summary().items():
+            self.assertAlmostEqual(value, recorded[key], places=6)
+        self.assertAlmostEqual(live.peak, 25.2)
+
+    def test_live_motion_ignores_a_jump_after_a_gap_and_a_short_spike(self):
+        live = Motion()
+        self.assertEqual(live.summary(), {})
+        for i in range(30):
+            live.push(i / 30, (i / 6, 0.))
+        self.assertIsNone(live.push(1 + LIVE_GAP, (50., 0.)))
+        self.assertAlmostEqual(live.summary()['distance'], 29 / 6)
+        self.assertAlmostEqual(live.peak, 18)
+        # A run shorter than HOLD never sets a peak.
+        for i in range(3):
+            live.push(3 + i / 30, (50. + 2 * i, 0.))
+        self.assertAlmostEqual(live.peak, 18)
 
     def test_a_vehicle_joins_its_tracks_in_driving_order(self):
         def track(key, run, link, summary, *laps):

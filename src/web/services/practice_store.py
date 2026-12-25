@@ -14,7 +14,7 @@ from ...domain.activity import Run
 from . import assignments, practice_identity as identity
 from .activity_catalogue import VISIBLE_RUNS, CatalogueUnavailable, Conflict, NotFound
 from .activity_workspace import ActivityWorkspace
-from .practice_writer import Measurements, PracticeWriter, save_laps
+from .practice_writer import Measurements, PracticeWriter, save_summary
 from .vehicle_directory import add_entry
 
 
@@ -203,9 +203,10 @@ class PracticeStore:
                     if lap and lap.whole:
                         laps.append(lap)
                 db.execute('DELETE FROM passages WHERE stint=?', (stint,))
-                db.execute('UPDATE stints SET summary=NULL, projection=? WHERE id=?', (_document(projection), stint))
-                if laps:
-                    save_laps(db, [(stint, n, lap.at, lap.duration) for n, lap in enumerate(laps, 1)])
+                db.execute('UPDATE stints SET projection=? WHERE id=?', (_document(projection), stint))
+                db.executemany('INSERT INTO passages VALUES(?,?,?,?)',
+                               [(stint, n, lap.at, lap.duration) for n, lap in enumerate(laps, 1)])
+                save_summary(db, stint)
                 timed[stint] = clock, laps
         self.projection = projection
         return timed
@@ -224,12 +225,12 @@ class PracticeStore:
         if self.pending and (self.last_flush is None or at < self.last_flush or at - self.last_flush >= 1):
             self.flush(wait=False)
 
-    def flush(self, *, lap=None, leaving=(), reason=None, wait=True):
+    def flush(self, *, lap=None, motion=(), leaving=(), reason=None, wait=True):
         if not (self.pending or self._photos or lap or leaving):
             if self.writer and wait:
                 self.writer.check(wait=True)
             return
-        batch = Measurements(tuple(self.pending), lap, tuple(leaving), reason, tuple(self._photos.values()))
+        batch = Measurements(tuple(self.pending), lap, tuple(motion), tuple(leaving), reason, tuple(self._photos.values()))
         if self.writer:
             self.writer.submit(batch, wait=wait or bool(lap or leaving))
         else:

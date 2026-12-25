@@ -33,6 +33,7 @@ MIN_G_SPEED = .35     # m/s. Headings near rest are dominated by pixel jitter.
 # The stored record of one car in one Run. A value is None when it cannot be measured.
 SUMMARY = ('laps', 'last', 'best', 'average', 'consistency', 'ideal',
            'peak_speed', 'average_speed', 'distance', 'peak_g', 'observed')
+MOTION = SUMMARY[6:]   # The part that comes from positions. The rest comes from laps.
 
 
 def floor_points(points, matrix, lens=None):
@@ -70,6 +71,44 @@ class Chord:
         if t > first:
             return math.dist(point, origin) * self.rate / (t - first) * 3.6, travelled
         return None, travelled
+
+
+class Motion:
+    """Speed and distance of one Live car, from one floor position at a time.
+
+    Capture times are uneven, so a peak must hold for HOLD seconds of readings
+    without a break. G needs evenly spaced frames and stays unmeasured.
+    """
+
+    def __init__(self):
+        self.chord = Chord(LIVE_GAP)
+        self.held = deque()
+        self.peak = None
+        self.total = self.distance = 0.
+        self.readings = 0
+
+    def push(self, t, point):
+        """Return the speed at this position, or None at the start of a run."""
+        speed, travelled = self.chord.push(t, point)
+        self.distance += travelled
+        if speed is None:
+            self.held.clear()
+            return None
+        self.total += speed
+        self.readings += 1
+        self.held.append((t, speed))
+        since = t - HOLD + 1e-6
+        while len(self.held) > 1 and self.held[1][0] <= since:
+            self.held.popleft()
+        if self.held[0][0] <= since:
+            slowest = min(value for _, value in self.held)
+            self.peak = slowest if self.peak is None else max(self.peak, slowest)
+        return speed
+
+    def summary(self):
+        if not self.readings:
+            return {}
+        return dict(peak_speed=self.peak, average_speed=self.total / self.readings, distance=self.distance)
 
 
 def measure(samples, fps, project, calibrated):
@@ -195,8 +234,8 @@ def motion_summary(samples, fps, distance):
 def car_summary(durations, motion=None, ideal=None):
     """The one stored record of a car in a Run, from its lap durations in driving order.
 
-    A Live capture passes only durations. A recording adds motion_summary and,
-    when laps could be aligned by distance, the ideal lap.
+    A recording adds motion_summary and a Live capture adds Motion.summary. In a
+    recording, when laps could be aligned by distance, ideal is the ideal lap.
     """
     return dict(dict.fromkeys(SUMMARY), laps=len(durations), ideal=ideal, **_lap_values(durations), **(motion or {}))
 
