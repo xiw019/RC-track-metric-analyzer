@@ -52,7 +52,7 @@ def extra_finish_frame(reference, frame_range, finish_frame):
     return None if frame_range[0] <= finish_frame <= frame_range[1] else finish_frame
 
 
-def motion(path, folder, reference, anchors, frame_range, finish_frame):
+def motion(path, folder, reference, anchors, frame_range, finish_frame, progress=None):
     finish_frame = extra_finish_frame(reference, frame_range, finish_frame)
     tag = _key([CACHE_VERSION, file_key(path), reference, anchors, frame_range, finish_frame])
     cache = folder / 'alignment.npz'
@@ -63,7 +63,8 @@ def motion(path, folder, reference, anchors, frame_range, finish_frame):
                     return f['matrices'], f['ok']
         except (OSError, EOFError, BadZipFile, KeyError, ValueError, TypeError):
             pass
-    matrices, ok = align_frames(path, reference, anchors, frame_range=frame_range, finish_frame=finish_frame)
+    matrices, ok = align_frames(path, reference, anchors, frame_range=frame_range, finish_frame=finish_frame,
+                                progress=progress)
     with tempfile.NamedTemporaryFile(dir=folder, delete=False) as handle:
         tmp = Path(handle.name)
         np.savez_compressed(handle, key=tag, matrices=matrices, ok=ok)
@@ -179,10 +180,10 @@ class GroundMotion:
 
 
 class TrackPlane(FloorProjection):
-    def __init__(self, video, folder, cal, manual_matrix, *, frame_range=None, inputs=None):
+    def __init__(self, video, folder, cal, manual_matrix, *, frame_range=None, inputs=None, progress=None):
         super().__init__(video, folder, cal, manual_matrix, inputs=inputs)
         transforms, ok = motion(video, folder, self.reference, cal.points, frame_range,
-                                cal.finish_reference if cal.finish else None)
+                                cal.finish_reference if cal.finish else None, progress)
         self.first, self.last = frame_range or (0, len(ok)-1)
         self.in_range = ok[self.first:self.last+1]
         self.ground = GroundMotion(self.matrix, self.lens, transforms, ok, cal)

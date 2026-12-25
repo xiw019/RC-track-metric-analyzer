@@ -87,7 +87,8 @@ def _register(base, gray, seeds):
 
 
 def align_frames(path: str | Path, reference: int, anchor_points: list, stop=None,
-                 *, frame_range: tuple[int, int] | None = None, finish_frame: int | None = None):
+                 *, frame_range: tuple[int, int] | None = None, finish_frame: int | None = None,
+                 progress=None):
     """Return per-frame native-pixel homographies to reference and a validity mask.
 
     anchor_points are track-plane image coordinates in the reference frame.
@@ -95,6 +96,7 @@ def align_frames(path: str | Path, reference: int, anchor_points: list, stop=Non
     Only register the inclusive analysis range and any separate finish reference.
     Keep source indices so calibration points never need a time offset.
     stop may be a threading.Event or a callable. Cancellation raises InterruptedError.
+    progress receives the completed fraction of the range before each frame.
     """
     cap = cv2.VideoCapture(str(path))
     try:
@@ -147,6 +149,8 @@ def align_frames(path: str | Path, reference: int, anchor_points: list, stop=Non
         if begin <= last and begin != reference + 1 and not cap.set(cv2.CAP_PROP_POS_FRAMES, begin):
             raise ValueError("Cannot seek to the alignment range")
         for i in range(begin, last + 1):
+            if progress is not None:
+                progress((i - first) / (last - first + 1))
             if i == reference:
                 cap.grab()
                 continue
