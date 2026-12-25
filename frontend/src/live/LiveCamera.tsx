@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useExclusive } from "../useExclusive";
 import CameraTools from "./CameraTools";
 import { tr } from "../locale/Language";
@@ -7,11 +7,14 @@ import RunWorkbench from "../analysis/workbench/RunWorkbench";
 import { TrackMatch } from "../activity/TrackMatch";
 import CameraPicker from "./CameraPicker";
 import LiveMetric from "./LiveMetric";
+import TrackNotice from "../TrackNotice";
 import { useCameraSession, type CameraProps } from "./useCameraSession";
 import CameraOverlay from "./CameraOverlay";
 import "./live.css";
 import {
+  awaitsDetection,
   colors,
+  trackState,
   type Point,
   type Status,
   type CameraDraft,
@@ -141,6 +144,15 @@ export default function LiveCamera(props: CameraProps) {
     updateCamera(viewPath("/track", query));
   }
 
+  // Recognition starts by itself, once per camera view, when the picture is usable.
+  const scanned = useRef<string>(undefined);
+  const unscanned = !!status && visible && !busy && !mode && awaitsDetection(status);
+  useEffect(() => {
+    if (!unscanned || scanned.current === status.capture_id) return;
+    scanned.current = status.capture_id;
+    detectTrack();
+  }, [unscanned, status?.capture_id]);
+
   function chooseCar(token: string) {
     if (busy || mode) return;
     void act(async () => {
@@ -237,14 +249,22 @@ export default function LiveCamera(props: CameraProps) {
           />
         )}
       {!panel && status.automatic && visible && !mode && (
-        <CameraGuide
-          status={status}
-          busy={busy}
-          reuseFinish={reuseFinish}
-          setReuseFinish={setReuseFinish}
-          detectTrack={detectTrack}
-          chooseCar={chooseCar}
-        />
+        <>
+          <TrackNotice
+            // A bare view after the automatic request means that request failed.
+            state={unscanned && scanned.current === status.capture_id ? "missing" : trackState(status)}
+            source={status.capture_id + "/" + track?.state}
+            setUp={status.tracking || busy ? undefined : () => enter("area")}
+            retry={status.tracking || busy || track?.state === "scanning" ? undefined : detectTrack}
+          />
+          <CameraGuide
+            status={status}
+            busy={busy}
+            reuseFinish={reuseFinish}
+            setReuseFinish={setReuseFinish}
+            chooseCar={chooseCar}
+          />
+        </>
       )}
       {panel ?? (
         <div className={metric ? "liveGrid mapped" : "liveGrid"}>
