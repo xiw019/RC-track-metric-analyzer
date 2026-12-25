@@ -21,6 +21,8 @@ The review found one root cause on each side. On the server, recorded evidence l
 
 Live and recorded input then differ in who writes analysis, observation and lap rows, in the clock and in the capture lifecycle. Keep positions at frame rate in a side table and keep the writer queue. Keep the tracker stack, calibration mathematics and the camera lifecycle. Follow the [delivery register](ProjectChecklist.md#system-rebuild-from-94622bc).
 
+**Recorded evidence after R56.** The catalogue owns every recorded fact that can change. `setup` holds the calibration, timing line and lens of one source with an integer revision. Each write compares and bumps that revision in one transaction, so two editors at the same revision produce exactly one conflict. `analysis` holds one row per source for its current tracking publication. The worker writes the samples once to `studio/{link}/tracks-{analysis}.json`, measures the laps, then replaces the row, its `analysis_track` rows and its `lap` rows in one transaction. That insert is the commit. A failed, cancelled or killed rerun leaves the previous row and file. A samples file without a row is removed at the next start. `analysis.laps_setup` names the setup revision the laps were measured with. A result is ready when it equals the current revision. A setup write measures the laps again when the saved geometry still applies. Laps stay pending only for a calibrated source whose new geometry needs the video. The next report read with the recording aligns the frames and stores them. Standings, Run results, lap lists and vehicle assignment read these rows and never open a samples file. `X-RC-Setup` carries the revision and `X-RC-Tracks` the analysis id, followed by a rename counter after a display rename. The client treats both as opaque. The floor grid document had no writer and is gone. Live `passages` stay separate until the lap tables merge. Map `lap.analysis` and `lap.track` to a Stint, and `lap.at`, `lap.duration` and `lap.number` to the passage columns of the same names. `lap.started` and `lap.estimated` have no Live counterpart yet.
+
 ## Vehicle assignment and analysis reports
 
 * Live, saved timing and recording review share VehiclePicker, useAssignmentSelection and useVehicleDirectory. The directory owns reads, aborts, retries, errors and guarded writes. Selection pins the revisions seen at selection time. A refresh supplies current labels without silently accepting a peer edit. Live applies changes to stints. RecordingAssignments validates the Session, Run, source and tracking generation before applying changes to tracks. Their undo scopes remain separate.
@@ -177,7 +179,7 @@ See [Vehicle identity and streaming storage](IdentityStorage.md) for the current
 
 ## Session and Run ownership
 
-The first catalogue write installs [the complete schema](../src/web/services/catalogue_schema.py) in one transaction in `run-library-v4.sqlite3` per owner. Recording-first and Live-first visits use the same identity directory, timing tables and visible parent keys. A failed bootstrap can retry. Opening a library recovers interrupted capture separately. No previous experimental catalogue is read or migrated. Keep the original libraries and media for rollback. Use a fresh directory for intermediate v4 development snapshots made before the measurement checksum was finalized.
+The first catalogue write installs [the complete schema](../src/web/services/catalogue_schema.py) in one transaction in `run-library-v5.sqlite3` per owner. Recording-first and Live-first visits use the same identity directory, timing tables and visible parent keys. A failed bootstrap can retry. Opening a library recovers interrupted capture separately. No previous experimental catalogue is read or migrated. Keep the original libraries and media for rollback. The v5 file adds the setup, analysis and lap tables. A v4 library and its `studio` files are left untouched and unread.
 
 A Session save cannot drop a Run or detach a recording by omission. Only explicit Trash changes Run visibility. A stale version or incomplete tree rolls back the whole transaction. Hiding a Session also hides the original Run evidence from photo learning and standings. Restoration keeps independently hidden children hidden.
 
@@ -190,7 +192,7 @@ The domain already defines Sessions, Runs and links. The timing journal and the 
 | Camera or clip | `run_sources.run` | Each link selects one asset and optional inclusive bounds. Several links can use the same file. |
 | Verified media | `recording_views.id` references one link | The file stamp and resolved range at attachment remain pinned. |
 | Live evidence | `practice_runs`, Stints and passages | A Run can have timing without any media. Trash hides its journal until restoration. |
-| Recorded report | `studio/{link_id}/tracks.json` | Each link owns its tracks, calibration and backup. A file name cannot identify an outing. |
+| Recorded report | `analysis` row and `studio/{link_id}/tracks-{analysis}.json` | Each link owns its setup row, its current analysis and that immutable samples file. A file name cannot identify an outing. |
 
 The [row writer](../src/web/services/activity_rows.py) preserves parent keys. The [catalogue](../src/web/services/activity_catalogue.py) reads a link, its pinned view and both parents in one indexed query. A rename does not rewrite its children. Live admission inserts a Run and its timing row in the same transaction. A timing page, identity lookup or lap replay checks that the Run still belongs to the Session that recorded it. Trash stores a marker against the original parent keys. The visible Session, Run and source views exclude those markers. Restoring a parent retains any earlier child markers.
 
@@ -268,9 +270,7 @@ A finish or driving boundary changes the Run setup. Neither defines the camera f
 
 This experimental archive replaces the previous `report-motion.npz` format. Open a calibrated Run once with its original recording to prepare it. A Run with only timing data needs no projection. See [offline geometry checks](ReviewVerification.md#offline-geometry-after-setup-edits).
 
-The [report cache](../src/web/services/report_cache.py) keeps up to 16 successful JSON bodies within 32 MiB per server instance. Online and offline reports have different source types and cannot share a response. Every request resolves the authenticated owner and Run. A hit checks the current binding again, checks the media for online reads and builds fresh response headers. Eviction or restarting Studio simply causes another measurement.
-
-Content digests distinguish edits even when file sizes and timestamps match. File IDs and modification times also catch a save followed by Undo during measurement. Offline geometry is an input. Online geometry can be produced by the request, so the cache checks the exact projection it saved, the alignment used for rendering and the presence of the referenced image. A missing preview, a failed projection write or a partial result leaves the next online read free to repair it. See [reopening a measured report](ReviewVerification.md#reopening-a-measured-report).
+Studio keeps no report cache. Every report read measures the immutable samples with one setup revision, so the body always matches its version headers. The read checks the binding and both versions again before it returns. A reader that waited for the projection lock cannot replace geometry saved for a newer setup revision. See [reopening a measured report](ReviewVerification.md#reopening-a-measured-report).
 
 [Session list and detail reads](../src/web/services/activity_workspace.py) start with the requested Sessions and their ordered Runs. The [catalogue](../src/web/services/activity_catalogue.py) reads timing markers by Session using the existing `run_session` index. The same transaction reads recording views only for requested links. A timing-only Session needs neither the recording table nor a videos directory. An empty Session skips both lookups.
 
@@ -491,10 +491,10 @@ A restore consumes the entry once. Restoring a Session advances its version. Res
 
 ```text
 users/{owner}/
-    run-library-v4.sqlite3     events, activities, runs, run_sources, recording_views, activity_trash, timing and identities
+    run-library-v5.sqlite3     events, activities, runs, run_sources, recording_views, setup, analysis, analysis_track, lap, activity_trash, timing and identities
     tracks.sqlite3          tracks, layouts, revisions
     videos/                 original media
-    studio/{video_id}/      setup, projection cache, tracks.json, previous.json
+    studio/{link_id}/       tracks-{analysis}.json, report-motion.npz, alignment.npz, bird-*.jpg, preview.mp4
     sessions/{id}.zip       historical archives only
 ```
 
@@ -502,7 +502,7 @@ users/{owner}/
 
 **Worker lifetime.** Detection and tracking use one worker per application. Job history is temporary and scoped to the owner. A cancellation request signals the worker. The worker checks cancellation before publication under the recording lock. Never reacquire that regular lock inside a recording guard or wait for worker shutdown while holding it. The projection lock protects a different operation. See [queue guarantees](TrackingQueue.md).
 
-**Failure handling.** [Track publication](../src/web/services/track_publication.py) stages the candidate and rotates the backup before replacing the current file. Startup checks unfinished rotations. When the activity catalogue is unreadable, preserve it and inspect a copy. Never use a raw asset ID as a fallback for a missing view.
+**Failure handling.** [Publication](../src/web/services/result_service.py) writes a new samples file and commits its analysis row. The previous analysis stays current until that commit. Startup removes samples files that no row names. When the activity catalogue is unreadable, preserve it and inspect a copy. Never use a raw asset ID as a fallback for a missing view.
 
 **Rollback.** Stop Studio and preserve a copy of the complete experimental library, including SQLite journals. Use `5186a9e` with a copy of the original library. Changes made in the experimental catalogue stay there. See [the recovery procedure](ActivityWorkspace.md#storage-and-recovery).
 
