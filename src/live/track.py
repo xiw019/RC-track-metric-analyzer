@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from ..analysis.metrics import CHORD, LIVE_GAP, Chord, floor_points
-from ..core.grid_detection import detect_grid, grid_attempts
+from ..core.grid_detection import detect_grid
 from ..core.tile_fit import camera_pixels, fit_tiles
 from ..core.track_limits import detect_limits
 from ..core.track_features import fingerprint
@@ -174,17 +174,30 @@ class TrackMap:
                     finish=self.project(status['finish']))
 
 
-def scan_track(frame, cancel):
-    for image, pattern in grid_attempts([frame], cancel=cancel):
-        grid = detect_grid(image, dotted=pattern, cancel=cancel)
-        if not grid or cancel.is_set():
-            continue
-        points = grid['tile_points']
-        try:
-            matrix, lens, fit = fit_tiles(points, frame.shape[1::-1])
-            corners = np.delete(np.float64(points), fit['rejected'], axis=0)[:, 2:] * .5
-            plane = Plane(matrix, lens, corners)
-            return TrackMap(frame, plane, detect_limits(frame, plane))
-        except (ValueError, np.linalg.LinAlgError):
-            continue
-    return None
+def scan_track(pictures, cancel):
+    """Find the track in the first of several pictures of one view that shows its tiles.
+
+    Faint seams show in one picture and not in the next, and looking for them takes about
+    one second. The search for dotted mats takes about ten times as long. It runs
+    once, on the last picture, when no picture showed ordinary seams.
+    """
+    picture = None
+    for picture in pictures:
+        track = _scan(picture, False, cancel)
+        if track or cancel.is_set():
+            return track
+    return None if picture is None else _scan(picture, True, cancel)
+
+
+def _scan(picture, dotted, cancel):
+    grid = detect_grid(picture, dotted=dotted, cancel=cancel)
+    if not grid or cancel.is_set():
+        return None
+    points = grid['tile_points']
+    try:
+        matrix, lens, fit = fit_tiles(points, picture.shape[1::-1])
+        corners = np.delete(np.float64(points), fit['rejected'], axis=0)[:, 2:] * .5
+        plane = Plane(matrix, lens, corners)
+        return TrackMap(picture, plane, detect_limits(picture, plane))
+    except (ValueError, np.linalg.LinAlgError):
+        return None
