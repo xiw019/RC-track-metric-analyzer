@@ -10,6 +10,9 @@ import {
   type GridSearch,
 } from "./gridSearch";
 
+// A recording is scanned by itself once. Reopening it waits for the driver to try again.
+const scanned = new Set<string>();
+
 // Workspace is keyed by recording. Scrubbing, selecting cars and changing
 // tabs must not trigger another scan or move its reference frame.
 export function useTrackGrid(
@@ -21,7 +24,7 @@ export function useTrackGrid(
   paused: boolean,
 ) {
   const [state, setState] = useState<GridSearch>(() =>
-    initialGridSearch(video, cal, tiles, start),
+    scanned.has(editor.key) ? { kind: "manual" } : initialGridSearch(video, cal, tiles, start),
   );
   const found = state.kind === "ready" ? state.found : undefined;
   const edits = useGridEdits(
@@ -35,8 +38,9 @@ export function useTrackGrid(
     const query = new URLSearchParams({ reference: String(state.frame) });
     if (state.dotted) query.set("dotted", "true");
     function finish(next: GridSearch) {
-      if (!controller.signal.aborted)
-        setState((current) => (current === state ? next : current));
+      if (controller.signal.aborted) return;
+      scanned.add(editor.key);
+      setState((current) => (current === state ? next : current));
     }
     // Avoid opening the decoder for recordings passed over in the library.
     const timer = window.setTimeout(async () => {

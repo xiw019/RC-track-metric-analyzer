@@ -38,6 +38,24 @@
   justify-content: center;
   margin-left: auto;
 }
+.trackNotice {
+  flex-wrap: wrap;
+}
+.trackNotice.warn {
+  border-width: 2px;
+}
+.trackNotice > div {
+  flex: 1 1 18rem;
+}
+.trackNotice strong {
+  font-size: 15px;
+}
+.trackNotice p {
+  margin: 2px 0 0;
+}
+.trackNotice button {
+  margin-left: 0;
+}
 .report-refresh {
   flex-wrap: wrap;
 }

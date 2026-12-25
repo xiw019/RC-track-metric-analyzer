@@ -233,6 +233,8 @@ try {
   await frame.locator("#lap0_0").waitFor();
   await frame.getByRole("button", { name: "English", exact: true }).waitFor();
   assert.equal(await page.locator("[data-analysis-desk]").count(), 1);
+  // A mapped Run raises no track alert.
+  assert.equal(await page.getByRole("alert").count(), 0);
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
   console.log(

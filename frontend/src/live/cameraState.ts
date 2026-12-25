@@ -1,4 +1,5 @@
 import type { Choice, Track } from "./LiveMetric";
+import type { TrackState } from "../TrackNotice";
 import type { Car, Point } from "../types";
 export type { Point } from "../types";
 export type Box = Car["bbox"];
@@ -140,6 +141,16 @@ export function freeSpace(bytes?: number | null) {
 
 export function isPreview(s: Status) {
   return !!s.preview_id || (!!s.automatic && !s.tracking && !s.error);
+}
+
+/** A bare automatic view has not been scanned yet. Marks or a result mean it has. */
+export function awaitsDetection(s: Status) {
+  return !!s.automatic && !s.track && !s.tracking && !s.area.length && !s.finish.length;
+}
+
+export function trackState(s: Status): TrackState {
+  if (s.track?.state === "ready") return "recognized";
+  return s.track?.state === "scanning" || awaitsDetection(s) ? "recognizing" : "missing";
 }
 
 export function setupHint(s: Status) {

@@ -1,6 +1,6 @@
 import { seconds } from "../lapStats";
 import { useState, type ReactNode } from "react";
-import { Copy, Radio, ScanSearch, Square } from "lucide-react";
+import { Copy, Radio, Square } from "lucide-react";
 import {
   cameraLabel,
   frameWarning,
@@ -188,38 +188,28 @@ export function CameraBar(props: BarProps) {
   );
 }
 
-/** Track detection and car choice for automatic timing. */
+/** Setup guidance and car choice for automatic timing. */
 export function CameraGuide({
   status,
   busy,
   reuseFinish,
   setReuseFinish,
-  detectTrack,
   chooseCar,
 }: {
   status: Status;
   busy: boolean;
   reuseFinish: boolean;
   setReuseFinish: (reuse: boolean) => void;
-  detectTrack: () => void;
   chooseCar: (token: string) => void;
 }) {
   const { track, choices = [] } = status;
-  const scanning = track?.state === "scanning";
   const metric = track?.state === "ready";
-  const canDetect = !status.tracking && !scanning;
   let selectionHint = status.cars.length
     ? "Timing selected cars only."
     : "Waiting for moving cars…";
   if (choices.length) selectionHint = "Click a car to start timing it.";
   return (
     <div className="liveGuide">
-      {status.run_id && !track && !status.tracking && (
-        <strong>
-          Secure the camera and keep the whole track in view. Start detection
-          when ready.
-        </strong>
-      )}
       {status.run_id && status.tracking && status.scope === "all" && (
         <strong>
           {status.cars.length || identifyingCount(status)
@@ -227,17 +217,7 @@ export function CameraGuide({
             : "Waiting for moving cars…"}
         </strong>
       )}
-      {canDetect && (
-        <button
-          className={metric ? "" : "cta"}
-          disabled={busy}
-          onClick={detectTrack}
-        >
-          <ScanSearch size={17} />
-          {track ? "Detect track again" : "Start track detection"}
-        </button>
-      )}
-      {status.has_saved_finish && canDetect && (
+      {status.has_saved_finish && !status.tracking && track?.state !== "scanning" && (
         <label className="actCheck">
           <input
             type="checkbox"
@@ -248,19 +228,9 @@ export function CameraGuide({
           Reuse saved finish if the view matches
         </label>
       )}
-      {scanning && (
-        <span role="status">Detecting track… Keep the camera still.</span>
-      )}
       {track?.state === "lost" && (
         <span className="liveWarn" role="alert">
-          Track lost or changed. Timing stopped. Detect again or mark the track
-          manually.
-        </span>
-      )}
-      {track?.state === "missing" && (
-        <span className="liveWarn" role="status">
-          No reliable tile grid found. Adjust the camera or mark the track
-          manually.
+          Track lost or changed. Timing stopped.
         </span>
       )}
       {metric && !status.tracking && (

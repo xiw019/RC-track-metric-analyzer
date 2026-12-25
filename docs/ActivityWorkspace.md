@@ -15,6 +15,8 @@ Select **Open run**. A single available recording opens its editor. If several r
 
 Drop one video on the empty workspace or the Session list, or select **New session from video**. Studio creates **Session 1** in an empty catalogue, uses your local date and opens **Run 1**. The suggested number starts at the current count plus one and skips occupied names. Use **Edit session** to set the name, track or Event.
 
+Track recognition is automatic. A new recording is scanned once when its setup opens and a Live Run is scanned from its first usable picture. One [track notice](../frontend/src/TrackNotice.tsx) reports the outcome in the setup, the analysis and the Live camera. A recording is recognized when its saved calibration has four corners. A Live view is recognized while its status reports a `ready` track. Without a track only lap times and lap counts are available.
+
 Drop the next video on the open Session or choose **Add run from video**. Studio saves the next Run and its source together. If someone edits the Session during upload, reload it and check the Run list. The uploaded recording is available through **Link video**.
 
 To choose an interval, select **New run** in the existing Session. Open **Link video**, choose the recording, check the interval and select **Add source**.
