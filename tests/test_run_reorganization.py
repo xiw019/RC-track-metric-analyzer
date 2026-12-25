@@ -14,6 +14,7 @@ from mixed_run_fixture import seed_mixed
 from src.web.api import create_api
 from src.web.services import result_service
 from src.web.services.practice_store import PracticeStore
+import timed_run
 
 
 class MixedRunTests(unittest.TestCase):
@@ -250,8 +251,8 @@ class MixedRunTests(unittest.TestCase):
     def test_damaged_lap_index_is_isolated_and_repaired_offline(self):
         journal = PracticeStore(self.workspace, self.owner[0])
         journal.prepare()
-        control, stint, _ = journal.admit(None, 12, {})
-        journal.flush(lap=(stint, 1, 17, 5), leaving=[stint], reason='stopped', run=control)
+        control, stint, _ = timed_run.admit(journal, None, 12)
+        timed_run.finish(journal, control, 'stopped', lap=(stint, 1, 17, 5), leaving=[stint])
         url = self.run + '/results'
         board = self.home + '/standings'
         summary = f'{self.run}/sources/{self.a}/summary'

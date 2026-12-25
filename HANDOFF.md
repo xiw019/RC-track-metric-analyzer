@@ -22,7 +22,7 @@ Concurrent edits are checked on read and save. There is no background synchroniz
 
 **Track recognition** · D3 and reviewed D4 build on `2df2d8c`. See `b0222e6` for controls, `3005e73` for matching, `941ba12` for decisions and `2cac68e` for review. Read the [plan](docs/DigitalTrack.md) and [checklist](docs/ProjectChecklist.md#assisted-track-recognition). Never treat matching grid indices as common landmarks. Keep review separate from identification, preserve map history and recheck every input before writing. Test the two calibrated private camera views as well as the three recording regressions. Keep all media outside Git.
 
-**Live Run** · Start with the [delivery plan](docs/LiveRun.md) and [checklist](docs/ProjectChecklist.md#live-run-and-shared-analysis). Baseline `5a1a6d4` creates Runs on admission and closes them when the track empties. Preserve this contract for existing clients. A Live Run owns its recording policy and timing scope separately. Keep measurements in the local catalogue. The optional scope in `6a0140a` reserves a Run before calibration. Omitting it preserves automatic grouping. `RunWorkbench` reads committed passages independently of capture and adapts recorded results in memory. The Windows camera reuses a confirmed finish only in a matching view. The owner catalogue stores one default per camera and pinned revision, or per camera and Session when unpinned. Read older camera marks only for their original Live Run Session. Keep automatic reuse separate from an explicit redraw. Live detection uses CPU. Verify scope, loss, timing continuity and review against the [practice guide](docs/Practice.md#automatic-practice-timing).
+**Live Run** · Start with the [delivery plan](docs/LiveRun.md) and [checklist](docs/ProjectChecklist.md#live-run-and-shared-analysis). Automatic timing requires a scope and reserves one Run before calibration. The earlier contract that created Runs on admission and closed them when the track emptied has been removed. A Live Run owns its recording policy and timing scope separately. Keep measurements in the local catalogue. `RunWorkbench` reads committed passages independently of capture and adapts recorded results in memory. The Windows camera reuses a confirmed finish only in a matching view. The owner catalogue stores one default per camera and pinned revision, or per camera and Session when unpinned. Read older camera marks only for their original Live Run Session. Keep automatic reuse separate from an explicit redraw. Live detection uses CPU. Verify scope, loss, timing continuity and review against the [practice guide](docs/Practice.md#automatic-practice-timing).
 
 **Source 0.4.18** · [Architecture](docs/Architecture.md) · [Activity workspace](docs/ActivityWorkspace.md) · [Delivery checklist](docs/ProjectChecklist.md)
 
@@ -128,7 +128,6 @@ The Windows installer was refreshed under the existing v0.4.6 tag by explicit re
 * [EditorState](frontend/src/library/recording.ts) contains a video, optional result, job and draft. This is transient UI state.
 * Studio leaves historical ZIP archives and folder labels untouched. The API imports media into a Run before calibration, analysis or export. A raw asset ID only identifies an import candidate.
 * [The workbench session](frontend/src/analysis/workbench/session.ts) converts results into display data. Observed samples supply measured telemetry. Incomplete distance traces fall back to the timeline. Distance comparison requires complete profiles, at least two laps, a usable projection and a valid reference path of 201 points.
-* [The domain Session](src/domain/race.py) describes measured race data. It borrows channels through the recording adapter. It has no activity editing or persistence lifecycle.
 
 * [ActivitySession](src/domain/activity.py) owns the ordered Runs for a visit. The workspace uses `/api/activities`. Studio does not register `/api/sessions`.
 
@@ -164,7 +163,7 @@ Keep source frame numbers distinct from elapsed tracker indices. [Late correctio
 
 ### P0.3 · Define a shared race data model
 
-The [recording adapter](src/analysis/recorded.py) maps existing results into typed values on demand. [Trajectory CSV](src/analysis/trajectory_csv.py) uses the domain for lap assignment. Snapshot counts also use the model. JSON and stored results retain all original fields. Keep the following dependency direction as the work continues.
+[Trajectory CSV](src/analysis/trajectory_csv.py) reads the result payload directly and assigns laps to frames itself. JSON and stored results retain all original fields. Keep the following dependency direction as the work continues.
 
 * **Presentation** owns React views, playback controls, localization and Canvas renderers.
 * **Application** coordinates session loading, tracking, calibration and analysis. It decides when a job may run and when results become visible.

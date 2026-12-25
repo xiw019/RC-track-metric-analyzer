@@ -29,7 +29,7 @@ GET /api/jobs
 GET /api/jobs/{jid} path:jid:string
 POST /api/jobs/{jid}/cancel path:jid:string
 GET /api/live
-POST /api/live/arm header:X-RC-Capture?:null|string query:selected_only?:boolean
+POST /api/live/arm header:X-RC-Capture?:null|string
 POST /api/live/cars header:X-RC-Capture?:null|string body:application/json:LiveCars
 POST /api/live/choose/{token} header:X-RC-Capture?:null|string path:token:string
 GET /api/live/devices

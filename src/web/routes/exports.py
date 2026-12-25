@@ -4,7 +4,6 @@ import json
 
 from fastapi import FastAPI, Header, HTTPException, Response
 
-from ...analysis.recorded import RecordedAnalysis
 from ...analysis.trajectory_csv import trajectory_csv
 from ..services.recording_store import SetupChanged, TracksChanged
 from ..services.result_service import ResultService
@@ -38,5 +37,4 @@ def register_exports(app: FastAPI, user, service: ResultService):
             content = body if tracks else json.dumps(json.loads(body), allow_nan=False)
             return Response(content, media_type='application/json', headers=headers)
         headers['Content-Disposition'] = 'attachment; filename="trajectory.csv"'
-        analysis = RecordedAnalysis(json.loads(body), report_id=recording.video_id)
-        return Response(trajectory_csv(analysis), media_type='text/csv', headers=headers)
+        return Response(trajectory_csv(json.loads(body)), media_type='text/csv', headers=headers)

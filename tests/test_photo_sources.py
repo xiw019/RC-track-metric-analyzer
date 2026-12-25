@@ -12,6 +12,8 @@ from test_vehicle_library import VehicleLibraryCase
 
 class PhotoSourceTests(VehicleLibraryCase):
     def capture(self, policy='photos', *, brighter_return=True, **options):
+        if not self.store.run:
+            self.store.begin_run('all')
         live = Continuous(self.store, policy, **options)
         live.arm([(0, 0), (220, 0), (220, 90), (0, 90)], [(170, 0), (170, 90)])
         image = np.full((90, 220, 3), 40, np.uint8)

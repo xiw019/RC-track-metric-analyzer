@@ -8,6 +8,7 @@ from src.domain.activity import ActivitySession
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
+import timed_run
 
 
 def seed_dashboard(root):
@@ -18,13 +19,13 @@ def seed_dashboard(root):
     store.prepare()
 
     def stint(at, laps, vehicle=None, review=False, reason='absent'):
-        run, stint_id, car = store.admit(None, at, {}, vehicle=vehicle, review=review)
+        run, stint_id, car = timed_run.admit(store, None, at, vehicle=vehicle, review=review)
         store.sample(stint_id, at, (0, 0, 8, 4))
         for number, duration in enumerate(laps, 1):
             at += duration
             store.sample(stint_id, at, (15, 0, 8, 4))
             store.flush(lap=(stint_id, number, at, duration))
-        store.flush(leaving=[stint_id], reason=reason, run=run)
+        timed_run.finish(store, run, reason, leaving=[stint_id])
         return run, car
 
     first, car = stint(10.5, [3, 2])

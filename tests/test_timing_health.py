@@ -24,6 +24,7 @@ from src.web.services.practice_writer import Measurements
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
+import timed_run
 
 IMAGE = np.zeros((160, 320, 3), np.uint8)
 
@@ -47,6 +48,8 @@ class TimingHealthTests(unittest.TestCase):
         return live
 
     def arm(self):
+        if not self.store.run:
+            self.store.begin_run('all')
         self.auto.arm([(0, 0), (320, 0), (320, 160), (0, 160)], [(145, 0), (145, 100)])
         self.addCleanup(self.auto.disconnect, 'stopped')
 
@@ -67,7 +70,7 @@ class TimingHealthTests(unittest.TestCase):
 
     def test_save_time_follows_commit_not_enqueue_or_empty_flush(self):
         live = self.open_camera()
-        _, stint, _ = self.store.admit(None, 0, {})
+        _, stint, _ = timed_run.admit(self.store, None, 0)
         self.assertIsNone(live.status()['timing_health']['saved_at'])
         applied, release = Event(), Event()
         apply = Measurements.apply
@@ -105,7 +108,7 @@ class TimingHealthTests(unittest.TestCase):
     def test_photo_rejected_by_a_zero_limit_does_not_report_a_timing_save(self):
         practice_archive.save(self.store.catalogue, 0, 0)
         live = self.open_camera()
-        _, stint, _ = self.store.admit(None, 0, {})
+        _, stint, _ = timed_run.admit(self.store, None, 0)
         jpeg = cv2.imencode('.jpg', IMAGE)[1].tobytes()
         for queued in (False, True):
             with self.subTest(queued=queued):

@@ -142,9 +142,7 @@ class TrackLibrary:
 
     def live_finish(self, owner: str, scope: str, device: str) -> dict | None:
         with self._open(owner) as db:
-            if not db or not db.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_finishes'"
-            ).fetchone():
+            if not db:
                 return None
             row = db.execute('SELECT body FROM live_finishes WHERE scope=? AND device=?',
                              (scope, device)).fetchone()
@@ -164,9 +162,7 @@ class TrackLibrary:
 
     @staticmethod
     def _latest(db, revision_id: str, video_id: str) -> Registration | None:
-        if not db or not db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='registrations'"
-        ).fetchone():
+        if not db:
             return None
         row = db.execute(
             'SELECT body FROM registrations WHERE revision=? AND video=? ORDER BY rowid DESC LIMIT 1',

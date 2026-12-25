@@ -13,6 +13,7 @@ from mixed_run_fixture import seed_mixed
 from src.web.api import create_api
 from src.web.services.activity_catalogue import ActivityCatalogue
 from src.web.services.practice_store import PracticeStore
+import timed_run
 
 
 class StandingsScaleTests(unittest.TestCase):
@@ -121,8 +122,8 @@ class StandingsScaleTests(unittest.TestCase):
         self.client.post(url, json=edit).raise_for_status()
         journal = PracticeStore(workspace, session.id)
         journal.prepare()
-        run, stint, _ = journal.admit(None, 0, {}, vehicle=target['vehicle'])
-        journal.flush(leaving=[stint], reason='stopped', run=run)
+        run, stint, _ = timed_run.admit(journal, None, 0, vehicle=target['vehicle'])
+        timed_run.finish(journal, run, 'stopped', leaving=[stint])
         rows, _ = self.read_board()
         self.assertEqual((rows[-1]['name'], rows[-1]['previous_shell']), ('Copper', False))
         shells, = [sql for sql in self.queries if 'FROM stint_shells' in sql]

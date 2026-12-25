@@ -309,7 +309,7 @@ export default function LiveCamera(props: CameraProps) {
                 busy={busy}
                 draft={draft}
                 enter={enter}
-                arm={() => updateCamera("/arm?selected_only=true")}
+                arm={() => updateCamera("/arm")}
                 saveArea={(area) => saveMarks({ area, finish: status.finish })}
                 startTiming={startTiming}
               />

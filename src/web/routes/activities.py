@@ -201,17 +201,20 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
         saved = ws.catalogue.save(session, version)
         return ws.present([(session, saved)])[0]
 
+    def attached(ws, attach, *source):
+        try:
+            record = attach(*source)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(422, 'Check the recording and frame range.') from exc
+        return ws.present([record])[0]
+
     @app.post('/api/activities', status_code=201)
     def new_activity(body: ActivityDraft, ws=current):
         return save(ws, ActivitySession(id=secrets.token_hex(12), **body.model_dump()))
 
     @app.post('/api/activities/import', status_code=201)
     def import_session(body: VideoImport, ws=current):
-        try:
-            record = ws.import_session(body.name, body.date, body.asset_id)
-        except (ValueError, OSError) as exc:
-            raise HTTPException(422, 'Check the recording and frame range.') from exc
-        return ws.present([record])[0]
+        return attached(ws, ws.import_session, body.name, body.date, body.asset_id)
 
     @app.put('/api/activities/{key}')
     def edit_activity(key: str, body: ActivityUpdate, ws=current):
@@ -226,11 +229,7 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
 
     @app.post('/api/activities/{key}/runs/import', status_code=201)
     def import_run(key: str, body: RunImport, ws=current):
-        try:
-            record = ws.import_run(key, body.asset_id, body.version)
-        except (ValueError, OSError) as exc:
-            raise HTTPException(422, 'Check the recording and frame range.') from exc
-        return ws.present([record])[0]
+        return attached(ws, ws.import_run, key, body.asset_id, body.version)
 
     @app.put('/api/activities/{key}/order')
     def reorder_runs(key: str, body: RunOrder, ws=current):
@@ -276,8 +275,4 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
 
     @app.post('/api/activities/{key}/runs/{run_id}/sources', status_code=201)
     def attach_source(key: str, run_id: str, body: LinkDraft, ws=current):
-        try:
-            record = ws.attach(key, run_id, body.asset_id, body.start_frame, body.end_frame, body.version)
-        except (ValueError, OSError) as exc:
-            raise HTTPException(422, 'Check the recording and frame range.') from exc
-        return ws.present([record])[0]
+        return attached(ws, ws.attach, key, run_id, body.asset_id, body.start_frame, body.end_frame, body.version)

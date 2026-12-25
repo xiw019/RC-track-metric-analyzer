@@ -28,6 +28,7 @@ from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
 from src.web.services.run_analysis import RunAnalysis, lap_trace
+import timed_run
 
 
 def _shell(x, y, dark, width=34, height=20):
@@ -53,6 +54,7 @@ class PracticeTests(unittest.TestCase):
         self.ws.catalogue.save(ActivitySession(self.key, 'Thursday', date.today()))
         self.store = PracticeStore(self.ws, self.key)
         self.store.prepare()
+        self.store.begin_run('all')
 
     def test_manual_view_supports_paths_without_inventing_speed(self):
         data = lap_trace([(1, 90, 20), (1.1, 96, 23)], 1,
@@ -61,6 +63,8 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(data['points'][1], [.1, None, 96., 23., False])
 
     def test_explicit_run_survives_empty_intervals_and_scopes_laps(self):
+        self.store.end_run('stopped')
+        self.store = PracticeStore(self.ws, self.key)
         self.store.begin_run('all', 'Morning')
         run = self.store.run.id
         report = RunAnalysis(self.ws, self.key, run)
@@ -69,16 +73,15 @@ class PracticeTests(unittest.TestCase):
             PracticeStore(self.ws, self.key).begin_run('selected')
         self.store.projection = dict(id='first', ppm=10, width=100, height=60,
                                      matrix=np.eye(3).tolist(), lens=None, area=[], finish=[])
-        _, stint, _ = self.store.admit(None, 1, {})
+        stint, _ = self.store.admit(1)
         self.store.sample(stint, 1, (1, 2, 4, 4))
         self.store.sample(stint, 1.1, (2, 2, 4, 4))
         self.store.flush(lap=(stint, 1, 1.2, .2))
-        self.store.flush(leaving=[stint], run=run, reason='idle')
+        self.store.flush(leaving=[stint], reason='idle')
         lap, = report.summary()['laps']
         self.assertEqual(report.summary(lap['cursor'])['laps'], [])
         self.store.projection = None
-        same, other, _ = self.store.admit(None, 5, {})
-        self.assertEqual(same, run)
+        other, _ = self.store.admit(5)
         self.assertIsNone(report.summary()['reason'])
         self.assertEqual(report.trace(stint, 1)['points'][1][1], 3.6)
         with self.assertRaises(NotFound):
@@ -91,7 +94,7 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(len(report.summary()['entries']), 2)
 
     def test_only_clicks_start_clocks_and_write_samples(self):
-        engine = Practice(self.store, [], [(145, 0), (145, 300)], selected_only=True)
+        engine = Practice(self.store, [(145, 0), (145, 300)], selected_only=True)
 
         def pair(i):
             return [Observation((60 + 6 * i, y, 20, 10), (.9, .1)) for y in (50, 200)]
@@ -100,7 +103,6 @@ class PracticeTests(unittest.TestCase):
             self.assertEqual(engine.step(i / 10, pair(i)), [])
         self.assertEqual(engine.identifying, 0)
         self.assertEqual(read_history(self.store), [])
-        self.assertFalse(self.ws.catalogue.get(self.key)[0].runs)
         first, other = engine.choices.visible
         engine.choices.choose(first['token'])
         with self.assertRaises(ValueError):
@@ -115,7 +117,7 @@ class PracticeTests(unittest.TestCase):
         car, = engine.step(1.8, pair(18))
         self.assertTrue(car['position']['observed'])
         engine.step(4., [])
-        self.assertIsNone(engine.run)
+        self.assertFalse(engine.stints)
         for i in range(20):
             self.assertEqual(engine.step(4.1 + i / 10, pair(i)), [])
         engine.close('stopped')
@@ -126,7 +128,7 @@ class PracticeTests(unittest.TestCase):
                              [(1.6, 50), (1.8, 50)])
 
     def pending_click(self, *, both=False, moving=True):
-        engine = Practice(self.store, [], [(145, 0), (145, 300)], selected_only=True)
+        engine = Practice(self.store, [(145, 0), (145, 300)], selected_only=True)
         boxes = [_shell(120, 110, .2), _shell(120, 60, .7), _shell(500, 100, .4)]
         tracks = {k: Track(k, 0., 1., box, box.center, (1000., 0.), confirmed=True, signature=box.palette)
                   for k, box in enumerate(boxes, 1)}
@@ -198,7 +200,7 @@ class PracticeTests(unittest.TestCase):
         finish = [(145, 0), (145, 700)]
         for selected in (True, False):
             with self.subTest(selected=selected):
-                engine = Practice(self.store, [], finish, selected_only=selected)
+                engine = Practice(self.store, finish, selected_only=selected)
                 field = HiddenBendTests.field(views={871: lights(300, 240), 876: lights(250, 240)})
                 engine.attendance.tracks = field.tracks
                 engine.attendance.serial = field.serial
@@ -219,7 +221,7 @@ class PracticeTests(unittest.TestCase):
                 self.assertEqual(saved['seen'], (1156 if selected else 1277) / 60)
 
     def test_selection_never_follows_an_uncertain_or_replaced_track(self):
-        engine = Practice(self.store, [], [(145, 0), (145, 300)], selected_only=True)
+        engine = Practice(self.store, [(145, 0), (145, 300)], selected_only=True)
 
         def drive(i):
             return engine.step(i / 10, [Observation((50 + 5*i, y, 20, 10), (.9, .1))
@@ -241,7 +243,8 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(len(read_history(self.store)), 2)
 
     def test_interruption_keeps_lap_and_last_commit(self):
-        run, stint, vehicle = self.store.admit(None, 1, {})
+        run = self.store.run.id
+        stint, vehicle = self.store.admit(1)
         self.store.sample(stint, 1, (1, 2, 3, 4))
         self.store.sample(stint, 1.5, (2, 3, 3, 4))
         self.store.flush(lap=(stint, 1, 1.5, .5))
@@ -251,13 +254,14 @@ class PracticeTests(unittest.TestCase):
         PracticeStore.recover_library(self.ws)
         row, = read_history(reopened)
         self.assertEqual((row['reason'], row['seen'], row['laps'][0]['duration']), ('interrupted', 1.5, .5))
-        another, _, number = reopened.admit(None, 0, {})
-        self.assertNotEqual(another, run)
+        reopened.begin_run('all')
+        _, number = reopened.admit(0)
+        self.assertNotEqual(reopened.run.id, run)
         self.assertGreater(number, vehicle)
         self.assertEqual([r.name for r in self.ws.catalogue.get(self.key)[0].runs], ['Run 1', 'Run 2'])
 
     def test_media_policy_rotation_and_recovery(self):
-        run, _, _ = self.store.admit(None, 3, {})
+        run = self.store.run.id
         jpeg = cv2.imencode('.jpg', np.zeros((180, 320, 3), np.uint8))[1].tobytes()
         data = Clips(self.store, 'data')
         clips = Clips(self.store, 'activity')
@@ -280,7 +284,7 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(len(saved.sources), 2)
         self.assertEqual(saved.id, run)
         full = Clips(self.store, 'continuous')
-        full.frame(0, jpeg, None)
+        full.frame(0, jpeg, run)
         full.close()
         self.assertEqual(len(self.ws.store.listing('local')), 3)
         for file in self.ws.store.listing('local').values():
@@ -314,12 +318,12 @@ class PracticeTests(unittest.TestCase):
             for name, boxes in (('jump', jump), ('corner', corner), ('spike', spike)):
                 with self.subTest(selected=selected, noise=name):
                     before = read_history(self.store)
-                    engine = Practice(self.store, [], [(105, 0), (105, 100)], selected_only=selected)
+                    engine = Practice(self.store, [(105, 0), (105, 100)], selected_only=selected)
                     for i, box in enumerate(boxes):
                         self.assertFalse(engine.step(i / 10, [Observation(box)]))
                         if selected:
                             self.assertFalse(engine.choices.visible)
-                    self.assertIsNone(engine.run)
+                    self.assertFalse(engine.stints)
                     self.assertEqual(read_history(self.store), before)
 
     def test_real_motion_preserves_the_first_crossing_even_if_the_car_stops(self):
@@ -332,7 +336,7 @@ class PracticeTests(unittest.TestCase):
         }
         for name, (fps, points) in paths.items():
             with self.subTest(path=name):
-                engine = Practice(self.store, [], [(95, 0), (95, 100)])
+                engine = Practice(self.store, [(95, 0), (95, 100)])
                 confirmed = max(5, fps)  # Six observations and at least one second.
                 for i in range(confirmed + 1):
                     x, y = points[min(i, len(points) - 1)]
@@ -378,7 +382,7 @@ class PracticeTests(unittest.TestCase):
 
     def test_shared_box_cannot_start_the_lighter_cars_clock(self):
         # Neither car crossed y=111. Only the merged box moved across the line.
-        engine = Practice(self.store, [], [(0, 111), (260, 111)])
+        engine = Practice(self.store, [(0, 111), (260, 111)])
         for at, boxes in _approach():
             engine.step(at, boxes)
         for i in range(1, 12):
@@ -391,7 +395,7 @@ class PracticeTests(unittest.TestCase):
         engine.close('stopped')
 
     def test_gantry_keeps_each_early_crossing_with_its_own_car(self):
-        engine = Practice(self.store, [], [(243, 0), (243, 100)])
+        engine = Practice(self.store, [(243, 0), (243, 100)])
         for frame in range(165):
             cars = [self.gantry_pass(frame - delay) for delay in (0, 9) if frame >= delay]
             board = engine.step(frame / 60, cars[::-1] if frame % 2 else cars)
@@ -420,7 +424,7 @@ class PracticeTests(unittest.TestCase):
 
     def test_gantry_link_cannot_interpolate_a_passage_across_a_large_step(self):
         # At twice the scale the jump is 94 px in 1/60 s, beyond the clock's limit.
-        engine = Practice(self.store, [], [(578, 0), (578, 200)])
+        engine = Practice(self.store, [(578, 0), (578, 200)])
         for i in range(61):
             obs = self.gantry_pass(i)
             large = Observation(tuple(2 * x for x in obs.box), obs.palette, obs.chroma)
@@ -469,7 +473,7 @@ class PracticeTests(unittest.TestCase):
 
     def test_independent_stints_one_run_and_idle(self):
         import math
-        engine = Practice(self.store, [], [(640, 0), (640, 300)])
+        engine = Practice(self.store, [(640, 0), (640, 300)])
         for i in range(900):
             t = i / 30
             angle = math.pi * t
@@ -488,7 +492,7 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(active['run'], departed['run'])
         self.assertEqual(len(active['laps']), board[0]['count'])
         self.assertEqual(engine.step(51, []), [])
-        self.assertIsNone(engine.run)
+        self.assertFalse(engine.stints)
         engine.close('stopped')
         self.assertTrue(all(row['reason'] == 'absent' for row in read_history(self.store)))
 
@@ -510,9 +514,9 @@ class PracticeTests(unittest.TestCase):
         self.assertIsNone(returning_vehicle(plain, [(1, plain)], set()))
         self.assertIsNone(returning_vehicle(paint, [(1, paint), (2, paint)], set()))
         self.assertIsNone(returning_vehicle(paint, [(1, paint)], {1}))
-        run, a, car = self.store.admit(None, 0, {}, profile=paint)
-        _, b, _ = self.store.admit(run, 0, {}, profile=plain)
-        self.store.flush(lap=(a, 1, 5, 4), leaving=[a, b], run=run, reason='absent')
+        run, a, car = timed_run.admit(self.store, None, 0, profile=paint)
+        _, b, _ = timed_run.admit(self.store, run, 0, profile=plain)
+        timed_run.finish(self.store, run, 'absent', lap=(a, 1, 5, 4), leaving=[a, b])
         self.assertEqual(returning_vehicle(paint, self.store.profiles(), set()), car)
         library = VehicleLibrary(self.ws, self.key)
         other = read_history(self.store)[1]['vehicle_id']
@@ -520,7 +524,7 @@ class PracticeTests(unittest.TestCase):
             library.move([StintMove(stint=a, previous=car, target=other, revision=0)])
         with self.assertRaises(NotFound):
             library.move([StintMove(stint=a, previous=car, target='f' * 24, revision=0)])
-        _, c, fresh = self.store.admit(None, 0, {})
+        _, c, fresh = timed_run.admit(self.store, None, 0)
         self.store.flush(leaving=[c], reason='stopped')
         target = read_history(self.store)[-1]['vehicle_id']
         library.move([StintMove(stint=a, previous=car, target=target, revision=0)])
@@ -533,14 +537,14 @@ class PracticeTests(unittest.TestCase):
         self.assertIsNone(returning_vehicle(paint, self.store.profiles(), set()))
 
     def test_checkpoint_during_absence_and_input_clock_reset(self):
-        run, stint, _ = self.store.admit(None, 500, {})
+        run, stint, _ = timed_run.admit(self.store, None, 500)
         self.store.sample(stint, 500, (1, 2, 3, 4))
         self.store.checkpoint(500)
         self.store.sample(stint, 500.3, (2, 3, 3, 4))
         self.store.checkpoint(501)
         self.assertEqual(read_history(self.store)[0]['seen'], 500.3)
-        self.store.flush(leaving=[stint], reason='gap', run=run)
-        _, second, _ = self.store.admit(None, 1, {})
+        timed_run.finish(self.store, run, 'gap', leaving=[stint])
+        _, second, _ = timed_run.admit(self.store, None, 1)
         self.store.sample(second, 1.1, (1, 2, 3, 4))
         self.store.checkpoint(1.1)
         self.assertEqual(read_history(self.store)[1]['seen'], 1.1)
@@ -572,7 +576,7 @@ class PracticeTests(unittest.TestCase):
         self.assertTrue(all(c.uncertain for c in cars))
 
     def test_gate_can_arm_during_confirmation_without_publishing_noise(self):
-        engine = Practice(self.store, [], [(100, 10), (100, 80)])
+        engine = Practice(self.store, [(100, 10), (100, 80)])
         for i in range(10):
             engine.step(i / 10, [Observation((50 + i * 10, 35, 10, 10))])
         self.assertFalse(read_history(self.store))
@@ -594,7 +598,7 @@ class PracticeTests(unittest.TestCase):
         self.assertIsNone(car.paint)
 
     def test_two_returning_liveries_keep_their_stints_when_detection_order_changes(self):
-        engine = Practice(self.store, [], [(320, 0), (320, 100)])
+        engine = Practice(self.store, [(320, 0), (320, 100)])
 
         def box(x, red):
             palette = (red,) + (0.,) * 8 + (1. - red, 0.)
@@ -635,7 +639,7 @@ class PracticeTests(unittest.TestCase):
                 cars.append(Observation(box, palette, (.24, .02)))
             return cars
 
-        engine = Practice(self.store, [], [(640, 0), (640, 300)], selected_only=selected)
+        engine = Practice(self.store, [(640, 0), (640, 300)], selected_only=selected)
         for i in range(100):
             engine.step(i / 10, pair(i / 10))
             if selected and i == 15:
@@ -796,7 +800,7 @@ class PracticeTests(unittest.TestCase):
     def orange_field(self, *, together=True, selected=False):
         import math
 
-        engine = Practice(self.store, [], [(335, 220), (335, 330)], selected_only=selected)
+        engine = Practice(self.store, [(335, 220), (335, 330)], selected_only=selected)
         for i in range(-310, 1):
             angle = i * math.pi / 60
             body = self.orange(304 + 160 * math.sin(angle), 428 - 160 * math.cos(angle))
@@ -865,7 +869,7 @@ class PracticeTests(unittest.TestCase):
         return Observation((x, 30, 18, 10), palette, tone)
 
     def staggered_field(self):
-        engine = Practice(self.store, [], [(380, 0), (380, 100)])
+        engine = Practice(self.store, [(380, 0), (380, 100)])
         for i in range(50):
             engine.step(i / 10, [self.painted_car(i * 10, .4), self.painted_car(100 + i * 10, .6)])
         return engine
@@ -911,7 +915,7 @@ class PracticeTests(unittest.TestCase):
         car = self.painted_car
         for reverse in (False, True):
             with self.subTest(reverse=reverse):
-                engine = Practice(self.store, [], [(320, 0), (320, 100)])
+                engine = Practice(self.store, [(320, 0), (320, 100)])
                 # Last seen at 4.4 and 4.9. Both return at 6.6, after gaps of 2.2 and 1.7 s.
                 for i in range(50):
                     pair = [car(10 * i, .32), car(100 + 10 * i, .68)]
@@ -936,7 +940,7 @@ class PracticeTests(unittest.TestCase):
                     self.assertEqual([track['method'] for track in row['tracks']], ['new', 'resume'])
 
     def nearby_return(self, red, confirm, *, first_frame=0, start=66, third=None):
-        engine = Practice(self.store, [], [(320, 0), (320, 100)])
+        engine = Practice(self.store, [(320, 0), (320, 100)])
         car = self.painted_car
         for i in range(50):
             boxes = [car(10 * i, .32)] if i <= 30 else []
@@ -1005,7 +1009,7 @@ class PracticeTests(unittest.TestCase):
     def test_a_new_faint_car_cannot_block_a_distinct_car_rejoining_nearby(self):
         for tone in (None, (.1, .02)):
             with self.subTest(tone=tone):
-                engine = Practice(self.store, [], [(350, 0), (350, 120)])
+                engine = Practice(self.store, [(350, 0), (350, 120)])
                 for i in range(90):
                     cars = []
                     if i < 50 or i >= 66:
@@ -1027,7 +1031,7 @@ class PracticeTests(unittest.TestCase):
                 self.assertFalse(saved['review'])
 
     def test_unresolved_exit_keeps_its_clock_without_blocking_a_new_arrival(self):
-        engine = Practice(self.store, [], [(380, 0), (380, 100)])
+        engine = Practice(self.store, [(380, 0), (380, 100)])
         for i in range(41):
             engine.step(i / 10, [Observation((8 * i, 30, 18, 10))])
         for i in range(12):
@@ -1049,7 +1053,7 @@ class PracticeTests(unittest.TestCase):
 
     def test_stop_during_a_solo_return_saves_confirmed_motion_for_review(self):
         sample = LongLiveryTests.sample
-        engine = Practice(self.store, [], [(380, 0), (380, 100)])
+        engine = Practice(self.store, [(380, 0), (380, 100)])
         for i in range(77):
             cars = [sample(100 + 10 * i, .55, .5)]
             if i <= 50:
@@ -1071,7 +1075,7 @@ class PracticeTests(unittest.TestCase):
         sample = LongLiveryTests.sample
         for x, lose_marks, delay in product((360, 620), (False, True), (0, 3)):
             with self.subTest(x=x, lose_marks=lose_marks, delay=delay):
-                engine = Practice(self.store, [], [(380, 0), (380, 100)])
+                engine = Practice(self.store, [(380, 0), (380, 100)])
                 for i in range(41):
                     board = engine.step(i / 10, [sample(5 * i, .8, .7), sample(160 + 5 * i, .55, .5)])
                 first, second = [row['id'] for row in board]
@@ -1096,7 +1100,7 @@ class PracticeTests(unittest.TestCase):
                 self.assertTrue(saved['review'])
 
     def disputed_short_return(self):
-        engine = Practice(self.store, [], [(380, 0), (380, 100)])
+        engine = Practice(self.store, [(380, 0), (380, 100)])
 
         def box(x):
             return Observation((x, 30, 18, 10), (.5,) + (0.,) * 8 + (.5, 0.), (.24, .02))
@@ -1135,7 +1139,7 @@ class PracticeTests(unittest.TestCase):
 
     def test_return_within_absence_preserves_stint_and_completed_laps(self):
         import math
-        engine = Practice(self.store, [], [(640, 0), (640, 300)])
+        engine = Practice(self.store, [(640, 0), (640, 300)])
         def car(t):
             return Observation((630 + 180 * math.sin(t * math.pi), 350 - 180 * math.cos(t * math.pi), 20, 20),
                                (0., 0., 1.))
@@ -1163,7 +1167,7 @@ class PracticeTests(unittest.TestCase):
         engine.close('stopped')
 
     def test_arrival_before_timeout_can_finish_confirmation_after_timeout(self):
-        engine = Practice(self.store, [], [(0, 0), (0, 100)])
+        engine = Practice(self.store, [(0, 0), (0, 100)])
         def box(x):
             return Observation((x, 20, 15, 10), (1., 0.))
         for i in range(13):
@@ -1177,7 +1181,7 @@ class PracticeTests(unittest.TestCase):
         for i in range(13):
             board = engine.step(46 + i / 10, [box(118 + 4 * i)])
         self.assertEqual(board[0]['id'], 2)
-        self.assertEqual(len(self.ws.catalogue.get(self.key)[0].runs), 2)
+        self.assertEqual({row['run'] for row in read_history(self.store)}, {self.store.run.id})
 
     def test_reassociation_requires_unique_evidence_on_both_sides(self):
         def track(key, at, x=100, palette=(1., 0.)):
@@ -1194,15 +1198,15 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(resolve_returns(old, incoming), ({}, {3}))
 
     def test_reopening_keeps_original_identity_tracks_and_measurements(self):
-        run, stint, car = self.store.admit(None, 0, {})
+        run, stint, car = timed_run.admit(self.store, None, 0)
         self.store.sample(stint, 3, (12, 13, 20, 20))
-        self.store.flush(lap=(stint, 1, 3, 2), leaving=[stint], reason='stopped', run=run)
+        timed_run.finish(self.store, run, 'stopped', lap=(stint, 1, 3, 2), leaving=[stint])
         original, = read_history(self.store)
         self.assertEqual(original['tracks'][0]['method'], 'new')
         PracticeStore.recover_library(self.ws)
         self.store.prepare()
         self.assertEqual(read_history(self.store), [original])
-        _, _, number = self.store.admit(None, 0, {}, car)
+        _, _, number = timed_run.admit(self.store, None, 0, car)
         self.assertEqual(number, car)
         previous, later = read_history(self.store)
         self.assertEqual(later['entry_id'], original['entry_id'])
@@ -1220,10 +1224,10 @@ class PracticeTests(unittest.TestCase):
             self.assertEqual(tuple(db.execute('SELECT * FROM positions').fetchone()), (stint, 3, 12, 13, 20, 20))
 
     def test_entries_are_isolated_and_survive_trash_and_restore(self):
-        run, stint, car = self.store.admit(None, 1, {}, review=True)
+        stint, car = self.store.admit(1, review=True)
         with self.assertRaises(Conflict):
-            self.store.admit(run, 2, {}, car)
-        self.store.flush(leaving=[stint], reason='stopped', run=run)
+            self.store.admit(2, car)
+        self.store.end_run('stopped')
         old, = read_history(self.store)
         self.assertTrue(old['review'])
         VehicleLibrary(self.ws, self.key).move([StintMove(stint=stint, previous=car, target=old['vehicle_id'], revision=0)])
@@ -1238,7 +1242,7 @@ class PracticeTests(unittest.TestCase):
         self.ws.catalogue.save(ActivitySession(key, 'Friday', date.today()))
         other = PracticeStore(self.ws, key)
         other.prepare()
-        _, _, local = other.admit(None, 1, {})
+        _, _, local = timed_run.admit(other, None, 1)
         self.assertEqual(local, car)
         self.assertNotEqual(read_history(other)[0]['vehicle_id'], saved['vehicle_id'])
         with self.assertRaises(Conflict):
@@ -1247,7 +1251,7 @@ class PracticeTests(unittest.TestCase):
             VehicleLibrary(self.ws, key).move([StintMove(stint=stint, previous=local, target=None, revision=0)])
 
     def test_stream_backpressure_and_lap_barrier(self):
-        run, stint, _ = self.store.admit(None, 1, {})
+        run, stint, _ = timed_run.admit(self.store, None, 1)
         self.store.start_stream()
         self.addCleanup(self.store.stop_stream)
         entered, unblock = threading.Event(), threading.Event()
@@ -1280,7 +1284,7 @@ class PracticeTests(unittest.TestCase):
             saved, = read_history(self.store)
             self.assertEqual(saved['seen'], 4)
             self.assertEqual(len(saved['laps']), 1)
-            self.store.flush(leaving=[stint], run=run, reason='stopped')
+            timed_run.finish(self.store, run, 'stopped', leaving=[stint])
             self.store.stop_stream()
         self.assertEqual(len(connections), 5)
         self.assertEqual(len(set(connections)), 1)
@@ -1289,7 +1293,7 @@ class PracticeTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM positions').fetchone()[0], 3)
 
     def test_writer_rolls_back_and_rejects_later_laps_on_failure(self):
-        run, stint, _ = self.store.admit(None, 0, {})
+        run, stint, _ = timed_run.admit(self.store, None, 0)
         self.store.start_stream()
         self.store.sample(stint, 1, (0, 1, 20, 20))
         self.store.flush(lap=(stint, 1, 1, 1))

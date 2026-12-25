@@ -9,6 +9,7 @@ import numpy as np
 from practice_journal import read_history
 from src.web.services.activity_catalogue import CatalogueUnavailable
 from test_vehicle_library import VehicleLibraryCase
+import timed_run
 
 
 ARCHIVE = '/api/live/photo-archive'
@@ -120,14 +121,14 @@ class PhotoArchiveTests(VehicleLibraryCase):
         ready = Barrier(2)
 
         def write(store):
-            run, key, _ = store.admit(None, 0, {})
+            run, key, _ = timed_run.admit(store, None, 0)
             store.start_stream()
             try:
                 store.sample(key, 3, (10, 10, 30, 20))
                 store.capture_photo(key, JPEG, 3, 'stream')
                 ready.wait(timeout=5)
                 store.flush(wait=False)
-                store.flush(lap=(key, 1, 3, 3), leaving=[key], reason='absent', run=run)
+                timed_run.finish(store, run, 'absent', lap=(key, 1, 3, 3), leaving=[key])
             finally:
                 store.stop_stream()
             return read_history(store)[0]

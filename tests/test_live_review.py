@@ -18,6 +18,7 @@ from src.live.session import LiveSession
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.media import video_metadata
 from src.web.services.practice_writer import Measurements
+import timed_run
 
 
 class LiveReviewTests(VehicleLibraryCase):
@@ -102,7 +103,7 @@ class LiveReviewTests(VehicleLibraryCase):
         self.assertEqual(self.page(before=1), dict(more=False, laps=[]))
 
     def test_default_page_size_and_query_bounds(self):
-        _, stint, _ = self.store.admit(None, 0, {})
+        _, stint, _ = timed_run.admit(self.store, None, 0)
         for number in range(1, 102):
             self.store.flush(lap=(stint, number, number * 2, 2))
         page = self.page()
@@ -117,7 +118,8 @@ class LiveReviewTests(VehicleLibraryCase):
     def test_active_run_only_exposes_committed_passages(self):
         live = self.start()
         store = live.practice.store
-        run, stint, car = store.admit(None, 5, {})
+        run = store.run.id
+        stint, car = store.admit(5)
         store.start_stream()
         applied, release = Event(), Event()
         apply = Measurements.apply

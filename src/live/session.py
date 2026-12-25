@@ -59,14 +59,10 @@ class LiveSession:
         self.activity_id = activity_id
         self.practice = practice
         self.timing_failure = None
-        self.run = practice.store.run if practice and practice.store.scope in ('all', 'selected') else None
+        # Automatic timing always writes into the one Run reserved for this capture.
+        self.run = practice.store.run if practice else None
         self.finish_scope = finish_scope
-        self._prior = {}
-        if self.run and device:
-            if finish_scope and setup.get('scope') == finish_scope:
-                self._prior = setup
-            elif 'scope' not in setup and setup.get('session') == activity_id:
-                self._prior = setup
+        self._prior = setup if finish_scope and setup.get('scope') == finish_scope else {}
         self._clock = deque(maxlen=60)
         self._boxes = ()
         self._elapsed = self._offset = 0.
@@ -428,17 +424,16 @@ class LiveSession:
             receiver = self._receiver
         receiver.stop()
 
-    def arm(self, *, selected_only=False, remember=True):
+    def arm(self, *, remember=True):
         with self._change:
             if not self.practice or not self._frames or self._stopping or self._track_state == 'scanning':
                 raise ValueError('Wait for a live camera picture.')
-            projection = self._map.geometry(self.area, self.finish) if self.run and self._map else None
-            if self.run and not projection:
+            projection = self._map.geometry(self.area, self.finish) if self._map else None
+            if not projection:
                 projection = dict(id=secrets.token_hex(12), width=WIDTH, height=HEIGHT,
                                   area=self.area, finish=self.finish)
-            self.practice.arm(self.area, self.finish, selected_only=selected_only or bool(self._map),
-                              projection=projection)
-            if remember and self.run and self.device and self._map and not self._map.check.misses:
+            self.practice.arm(self.area, self.finish, projection)
+            if remember and self.device and self._map and not self._map.check.misses:
                 self._prior = dict(scope=self.finish_scope, finish=self.finish,
                                    anchors=self._map.check.anchors())
                 return self._prior

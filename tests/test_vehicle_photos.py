@@ -4,6 +4,7 @@ from unittest.mock import patch
 from practice_journal import read_history
 from src.web.services.reid_feedback import MAX_VIEWS
 from test_vehicle_library import VehicleLibraryCase
+import timed_run
 
 
 GREEN = (40, 210, 80)
@@ -94,7 +95,7 @@ class VehiclePhotoTests(VehicleLibraryCase):
         self.assertEqual(self.client.delete(url.replace(self.store.session, other.session)).status_code, 404)
         _, missing, _ = self.add(5, run)
         self.assertEqual(self.client.delete(self.photo(missing) + '?revision=0&shell_revision=1').status_code, 404)
-        _, active, _ = self.store.admit(None, 10, {})
+        _, active, _ = timed_run.admit(self.store, None, 10)
         self.store.capture_photo(active, jpeg)
         self.store.flush()
         self.assertEqual(self.client.delete(self.photo(active) + '?revision=0&shell_revision=1').status_code, 409)

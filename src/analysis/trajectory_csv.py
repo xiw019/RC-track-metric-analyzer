@@ -1,12 +1,24 @@
 """Write the existing trajectory format with vehicle specific lap timing."""
 
+from collections.abc import Iterable, Iterator
 import csv
 import io
 
-from .recorded import RecordedAnalysis
+
+def laps_at_frames(laps: Iterable[dict], frames: Iterable[int]) -> Iterator[dict | None]:
+    """Match ordered frames in one pass. A shared crossing starts the next lap."""
+    laps = iter(laps)
+    lap = next(laps, None)
+    for frame in frames:
+        while lap is not None:
+            start, end = lap.get('start_frame'), lap.get('end_frame')
+            if start is not None and end is not None and frame < end:
+                break
+            lap = next(laps, None)
+        yield lap if lap and lap.get('start_frame') is not None and frame >= lap['start_frame'] else None
 
 
-def trajectory_csv(analysis: RecordedAnalysis) -> str:
+def trajectory_csv(result: dict) -> str:
     buffer = io.StringIO(newline='')
     writer = csv.writer(buffer)
     writer.writerow(
@@ -40,16 +52,17 @@ def trajectory_csv(analysis: RecordedAnalysis) -> str:
             'reidentified',
         ]
     )
-    fps = analysis.payload['video']['fps']
-    for vehicle, rows in analysis.vehicle_rows():
-        name = vehicle.name
+    fps = result['video']['fps']
+    for car in result['cars']:
+        rows = car['samples']
+        name = car.get('name', '')
         # Keep the display name as text in spreadsheet applications.
         if name.lstrip().startswith(('=', '+', '-', '@')):
             name = "'" + name
-        laps = vehicle.laps_at_frames(row['frame'] for row in rows)
+        laps = laps_at_frames(car['laps'], (row['frame'] for row in rows))
         for row, lap in zip(rows, laps, strict=True):
             timing = (
-                (lap.number, lap.duration_s, int(lap.has_gaps), int(lap.estimated))
+                (lap['lap_number'], lap['lap_time'], int(lap.get('has_gaps', False)), int(lap.get('estimated', False)))
                 if lap is not None
                 else ('', '', '', '')
             )
@@ -57,7 +70,7 @@ def trajectory_csv(analysis: RecordedAnalysis) -> str:
             xy = ['', ''] if row.get('state') == 'lost' else [row['x'], row['y']]
             writer.writerow(
                 [
-                    vehicle.id,
+                    car['id'],
                     row['frame'],
                     row['frame'] / fps,
                     *xy,

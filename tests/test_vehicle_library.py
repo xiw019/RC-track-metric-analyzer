@@ -17,6 +17,7 @@ from src.web.api import create_api
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
+import timed_run
 
 
 class VehicleLibraryCase(unittest.TestCase):
@@ -39,7 +40,7 @@ class VehicleLibraryCase(unittest.TestCase):
 
     def add(self, start, run=None, store=None, **admission):
         store = store or self.store
-        run, key, number = store.admit(run, start, {}, **admission)
+        run, key, number = timed_run.admit(store, run, start, **admission)
         store.sample(key, start, (100, 120, 20, 15))
         store.sample(key, start+3, (130, 120, 20, 15))
         store.flush(lap=(key, 1, start+3, 3), leaving=[key], reason='absent')
@@ -137,7 +138,7 @@ class VehicleLibraryTests(VehicleLibraryCase):
         run, _, _ = self.add(0)
         self.add(5, run)
         self.add(1, run)
-        self.store.admit(run, 12, {})
+        timed_run.admit(self.store, run, 12)
         before = read_history(self.store)
         for bad in before[2:]:
             changes = [self.change(row, before[0]['vehicle_id']) for row in [before[1], bad]]
@@ -163,6 +164,7 @@ class VehicleLibraryTests(VehicleLibraryCase):
 
     def test_crop_is_scoped_and_data_only_never_saves_images(self):
         other = self.session('b')
+        self.store.begin_run('all')
         for policy in ('data', 'photos'):
             live = Continuous(self.store, policy)
             live.arm([(0,0),(1279,0),(1279,719),(0,719)], [(600,0),(600,719)])

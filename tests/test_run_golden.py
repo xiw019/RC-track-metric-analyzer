@@ -64,7 +64,8 @@ def publish_live(root, key, feed):
     workspace.catalogue.save(ActivitySession(key, 'Live oval', date(2026, 12, 17)))
     store = PracticeStore(workspace, key)
     store.prepare()
-    engine = Practice(store, [], FINISH)
+    store.begin_run('all')
+    engine = Practice(store, FINISH)
     for at, box in feed:
         engine.step(at, [Observation(tuple(box))])
     engine.close('stopped')

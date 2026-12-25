@@ -18,6 +18,7 @@ from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
 from src.web.services.vehicle_library import VehicleLibrary
+import timed_run
 
 
 class PracticeStorageTests(unittest.TestCase):
@@ -58,8 +59,8 @@ class PracticeStorageTests(unittest.TestCase):
 
     def test_prepare_reopens_without_reinstalling_or_backfilling_identity(self):
         self.store.prepare()
-        run, stint, _ = self.store.admit(None, 0, {})
-        self.store.flush(leaving=[stint], reason='stopped', run=run)
+        run, stint, _ = timed_run.admit(self.store, None, 0)
+        timed_run.finish(self.store, run, 'stopped', leaving=[stint])
         before = read_history(self.store)
         with patch.object(catalogue_schema, 'install', side_effect=AssertionError('Reinstalled journal')):
             self.store.prepare()
@@ -74,7 +75,7 @@ class PracticeStorageTests(unittest.TestCase):
 
     def test_history_uses_one_snapshot_and_bounded_queries(self):
         self.store.prepare()
-        run, first, number = self.store.admit(None, 0, {}, review=True)
+        run, first, number = timed_run.admit(self.store, None, 0, review=True)
         self.store.resume(first, 2, None)
         self.store.flush(leaving=[first], reason='absent')
         library = VehicleLibrary(self.workspace, self.key)
@@ -119,8 +120,8 @@ class PracticeStorageTests(unittest.TestCase):
 
     def test_trashed_run_cannot_be_assigned(self):
         self.store.prepare()
-        run, stint, car = self.store.admit(None, 0, {})
-        self.store.flush(leaving=[stint], reason='stopped', run=run)
+        run, stint, car = timed_run.admit(self.store, None, 0)
+        timed_run.finish(self.store, run, 'stopped', leaving=[stint])
         session, version = self.catalogue.get(self.key)
         item, _ = self.catalogue.move_to_trash(session, version, 0)
         with self.assertRaises(NotFound):

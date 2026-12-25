@@ -238,23 +238,24 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             return practice_archive.save(ActivityWorkspace(store, username).catalogue, body.limit, body.revision)
 
     def initial_marks(username, activity, device, scope):
-        # Pinned revisions share a camera setup. Other Sessions keep their own.
-        finish_scope = None
-        if scope and device:
-            revision = activity.track_revision_id
-            finish_scope = f'revision:{revision}' if revision else f'session:{activity.id}'
-            try:
-                marks = tracks.live_finish(username, finish_scope, device.id)
-                if marks is not None:
-                    return finish_scope, marks
-            except (HTTPException, ValueError):
-                log.warning('Could not load a saved finish', exc_info=True)
-        return finish_scope, read_optional(home(username) / LiveSession.marks_name(device)) or {}
+        if not scope:
+            # A manual recording starts from the last marks drawn on this camera.
+            return None, read_optional(home(username) / LiveSession.marks_name(device)) or {}
+        if not device:
+            return None, {}
+        # A Run reuses only a confirmed finish. Pinned revisions share it. Other Sessions keep their own.
+        revision = activity.track_revision_id
+        finish_scope = f'revision:{revision}' if revision else f'session:{activity.id}'
+        try:
+            return finish_scope, tracks.live_finish(username, finish_scope, device.id) or {}
+        except (HTTPException, ValueError):
+            log.warning('Could not load a saved finish', exc_info=True)
+            return finish_scope, {}
 
     @app.post('/api/live/start', status_code=201)
     def start(body: LiveStart, username=current_user):
-        if body.scope and not body.automatic:
-            raise HTTPException(422, 'Choose a storage mode for a live run.')
+        if bool(body.scope) != bool(body.automatic):
+            raise HTTPException(422, 'Choose a storage mode and a car scope for a live run.')
         if body.preview and (body.automatic or not body.device_id):
             raise HTTPException(422, 'Manual preview requires a local camera.')
         workspace = ActivityWorkspace(store, username)
@@ -265,20 +266,20 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
             if device is None:
                 raise HTTPException(404, 'Camera unavailable. Refresh the camera list.')
         with camera.opening():
-            practice = None
+            practice = journal = None
             if body.automatic:
                 journal = PracticeStore(workspace, body.activity_id)
                 journal.prepare()
                 practice = Continuous(journal, body.automatic, camera=device.id if device else 'stream')
             finish_scope, marks = initial_marks(username, activity, device, body.scope)
-            if body.scope:
+            if journal:
                 journal.begin_run(body.scope, body.name)
             try:
                 camera.session = LiveSession(home(username) / 'live', body.activity_id, marks, host=camera.host,
                                              device=device, practice=practice, preview=body.preview,
                                              finish_scope=finish_scope)
             except OSError as exc:
-                if body.scope:
+                if journal:
                     journal.end_run('interrupted')
                 raise HTTPException(503, str(exc)) from exc
             return camera.session.status()
@@ -361,7 +362,8 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         with camera.command(capture_id, preview_id=preview_id) as session:
             saved = session.set_marks(body.area, body.finish, track_id=track_id, begin=begin, capture_id=capture_id)
             remember_finish(username, session, saved)
-            store.atomic_json(home(username) / session.marks_name(session.device), body.model_dump())
+            if not session.run:
+                store.atomic_json(home(username) / session.marks_name(session.device), body.model_dump())
         if session.run and track_id and begin:
             try:
                 _, query = session.floor(track_id, active=True)
@@ -371,9 +373,9 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         return session.status()
 
     @app.post('/api/live/arm')
-    def arm(selected_only: bool = False, capture_id: str | None = capture_header, username=current_user):
+    def arm(capture_id: str | None = capture_header, username=current_user):
         with camera.command(capture_id) as session:
-            saved = session.arm(selected_only=selected_only)
+            saved = session.arm()
             remember_finish(username, session, saved)
             return session.status()
 

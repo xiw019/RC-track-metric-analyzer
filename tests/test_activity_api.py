@@ -162,9 +162,6 @@ class ActivityApiTests(unittest.TestCase):
         self.calibrate(body, first, second)
         prefix = f"{base}/registrations/{session['id']}/{pin}/"
         url = prefix + first
-        with sqlite3.connect(self.home / 'tracks.sqlite3') as db:
-            db.execute('DROP TABLE registrations')
-        db.close()
         opened = self.client.get(url)
         self.assertEqual(opened.status_code, 200, opened.text)
         state = opened.json()

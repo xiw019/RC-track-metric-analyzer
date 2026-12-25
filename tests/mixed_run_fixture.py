@@ -8,6 +8,7 @@ from src.domain.activity import ActivitySession
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
 from src.web.services.recording_store import RecordingStore
+import timed_run
 
 
 def seed_mixed(root):
@@ -20,12 +21,12 @@ def seed_mixed(root):
     run = None
     # Two non-overlapping Stints can be corrected to the same car.
     for start, duration in [(0, 3), (5, 4)]:
-        run, stint, _ = journal.admit(run, start, {}, review=start == 5)
+        run, stint, _ = timed_run.admit(journal, run, start, review=start == 5)
         journal.sample(stint, start, (0, 0, 10, 10))
         journal.sample(stint, start + duration, (60, 0, 10, 10))
         journal.flush(lap=(stint, 1, start + duration, duration),
                       leaving=[stint], reason='absent')
-    journal.flush(run=run, reason='stopped')
+    timed_run.finish(journal, run, 'stopped')
 
     asset, car, video = oval_measurement(store)
     media = workspace.home / 'videos'

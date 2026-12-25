@@ -163,13 +163,12 @@ def _final_votes(at, arrivals, links, review):
 
 
 class Practice:
-    def __init__(self, store, area, finish, *, selected_only=False, on_depart=None):
+    def __init__(self, store, finish, *, selected_only=False, on_depart=None):
         self.choices = CarChoices() if selected_only else None
         self.store = store
         self._on_depart = on_depart
-        self.marks = dict(area=area, finish=finish)
+        self.finish = finish
         self.attendance = Attendance(selected_only=selected_only)
-        self.run = None
         self.candidates = {}
         self._identifying: tuple[Track, ...] = ()
         self._held: dict[int, tuple[Track, list[tuple[float, Observation]]]] = {}
@@ -196,7 +195,7 @@ class Practice:
         for key, car in tracks.items():
             if not car.confirmed and car.seen == at and car.shared_with is None:
                 if key not in self.candidates:
-                    self.candidates[key] = Gate(self.marks['finish'])
+                    self.candidates[key] = Gate(self.finish)
                 self.candidates[key].observe(at, car.observation.center)
         review = self._reassociate(at, active, tracks)
         board = self._board(at, active, observations, review)
@@ -212,7 +211,7 @@ class Practice:
                    if not car.uncertain and at - car.seen <= REJOIN}
         self._depart(self.stints.keys() - current.keys())
         for key in sorted(self.choices.update(at, current, self.stints, observations)):
-            self.candidates[key] = Gate(self.marks['finish'])
+            self.candidates[key] = Gate(self.finish)
             self._admit(current[key], False, started=at)
         timed = {k: current[k] for k in self.stints}
         return self._board(at, timed, observations, set())
@@ -244,8 +243,8 @@ class Practice:
         profile = (car.signature, car.observation.size)
         busy = {s.vehicle for s in self.stints.values()}
         vehicle = None if review else returning_vehicle(profile, self.store.profiles(), busy)
-        self.run, stint, vehicle = self.store.admit(
-            self.run, car.first if started is None else started, self.marks, vehicle, profile, review=review)
+        stint, vehicle = self.store.admit(
+            car.first if started is None else started, vehicle, profile, review=review)
         self.stints[car.key] = Stint(stint, vehicle, self.candidates.pop(car.key), car, review)
 
     def _pending_returns(self, at, active, arrivals, previous, links, review):
@@ -333,12 +332,8 @@ class Practice:
 
     def _depart(self, left):
         if left:
-            closing = len(left) == len(self.stints)
             records = sorted((self.stints[k] for k in left), key=lambda s: (s.track.seen, s.vehicle), reverse=True)
-            self.store.flush(leaving=[s.id for s in records], reason='absent',
-                             run=self.run if closing else None)
-            if closing:
-                self.run = None
+            self.store.flush(leaving=[s.id for s in records], reason='absent')
             for key in left:
                 del self.stints[key]
             if self._on_depart:
@@ -361,8 +356,7 @@ class Practice:
 
     def close(self, reason):
         self._save_pending()
-        self.store.flush(leaving=[s.id for s in self.stints.values()], reason=reason, run=self.run)
-        self.run = None
+        self.store.flush(leaving=[s.id for s in self.stints.values()], reason=reason)
         self.stints.clear()
         self.candidates.clear()
         self._identifying = ()
