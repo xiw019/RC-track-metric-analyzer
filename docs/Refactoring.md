@@ -13,7 +13,7 @@ The editor prepares data. Opening a recording for analysis should never start a 
 
 ## Server boundaries
 
-Each call to `create_api` builds one recording store, one result service and one tracking queue. Authentication, desktop access checks, static assets and shutdown belong to the application. The route registrars include Live timing, Run analysis, recording and track workflows. See the [current architecture](Architecture.md) for dependencies and write boundaries.
+Each call to `create_api` builds one recording store, one result service and one tracking queue. Same-origin checks, static assets and shutdown belong to the application. The route registrars include Live timing, Run analysis, recording and track workflows. See the [current architecture](Architecture.md) for dependencies and write boundaries.
 
 Keep the shared recording lock around recording writes and the projection lock around overhead rendering. Tracking and frame detection use the same worker. A cancelled job must leave the previous published track intact. The samples module serializes observations and restores the saved prefix when a driver resumes tracking. Recorded review and export share the checked report. Live timing reads committed passages. Session standings select one adopted result per Run.
 

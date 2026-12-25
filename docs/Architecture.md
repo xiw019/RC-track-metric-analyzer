@@ -254,7 +254,7 @@ The editor and export token combines the immutable published tracks with an opti
 
 The [editor source](../frontend/src/library/recording.ts) captures the Session, Run and link at open. All three IDs form the editor, draft and replay bookmark key. The replay selector and video player still use the link as their media address. A rename leaves the selection valid. Switching to another Run remounts the editor, even if the camera and clip bounds match.
 
-Editor JSON calls under `/api/videos/{video_id}` send `X-RC-Session`, `X-RC-Run` and `X-RC-Source`. The [recording dependency](../src/web/routes/recordings.py) resolves the authenticated owner's recording once and checks the entire selection when any of these headers is present. It returns the verified IDs in the response. The client checks them before accepting any data. This is a consistency check in addition to authentication. A partial selection fails. Unscoped API callers still resolve the current link under the signed-in owner. Media elements, downloads and job status URLs retain their existing addresses.
+Editor JSON calls under `/api/videos/{video_id}` send `X-RC-Session`, `X-RC-Run` and `X-RC-Source`. The [recording dependency](../src/web/routes/recordings.py) resolves the recording once and checks the entire selection when any of these headers is present. It returns the verified IDs in the response. The client checks them before accepting any data. This is a consistency check between windows. A partial selection fails. Unscoped API callers still resolve the current link. Media elements, downloads and job status URLs retain their existing addresses.
 
 Calibration, boundary detection and report measurement keep the resolved recording through slow operations. Publication checks the binding again. Only requests for the same recording and calibration inputs share a pending automatic boundary check. The [tracking hook](../frontend/src/analysis/useTrackingJob.ts) owns submission, cancellation, polling and retrieval of the completed report. If the job already finished, **Refresh report** retries just the result read. It also works on a first analysis with no previous result.
 
@@ -306,7 +306,7 @@ The client keeps the version with each report object and draft basis. The value 
 
 The [Run list](../frontend/src/activity/RunList.tsx) offers the timing journal when the Run has timing data, and a report for each tracked source. A single Run can have both. They can describe the same driving, so the client keeps their totals separate.
 
-The saved view starts with `GET /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/summary`. It loads samples from `/laps/{track}/{number}` only for selected laps, pinned to both returned revisions. The full `/report` route remains available for an offline snapshot. The authenticated owner and all three identifiers must match the active catalogue before and after measurement. [ReportSource](../src/web/services/recording_store.py) can read the saved observations and camera setup without acquiring a media path. Playback, editing and tracking require a verified Recording. The client checks the returned identifiers before presenting the same lap comparison workbench. Returning from a failed read refreshes media availability.
+The saved view starts with `GET /api/activities/{session_id}/runs/{run_id}/metrics?source={link_id}`. It loads samples from `/laps/{track}/{number}` only for selected laps, pinned to both returned revisions. The full `/report` route remains available for an offline snapshot. All three identifiers must match the active catalogue before and after measurement. [ReportSource](../src/web/services/recording_store.py) can read the saved observations and camera setup without acquiring a media path. Playback, editing and tracking require a verified Recording. The client checks the returned identifiers before presenting the same lap comparison workbench. Returning from a failed read refreshes media availability.
 
 The [measurement service](../src/web/services/result_service.py) derives lap and speed data from the current observations. A timing line alone can provide laps without speed. For calibrated results, a successful measurement with the original video saves the fitted ground matrix, lens and per-frame registration in `studio/{link_id}/report-motion.npz`. [Projection storage](../src/web/services/report_projection.py) binds this data to the source, range and camera setup. Rendering a different preview can replace `alignment.npz` independently. A missing or stale projection requires opening the report again with the original recording. A read can repair a missing summary. It cannot adopt a different result or change the original observations.
 
@@ -339,13 +339,13 @@ The recording editor keeps a [frame index](../frontend/src/analysis/workbench/se
 
 ## Session navigation
 
-Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) after authentication. Studio checks the current user's tracking queue while the workspace loads the Session catalogue, Events and tracks. Only the workspace reads the catalogue. Job and camera recovery can both use that read as soon as it succeeds. Editing requires all three libraries. An idle launch leaves recording details and offline results unloaded.
+Studio opens [Sessions](../frontend/src/activity/ActivityWorkspace.tsx) at once. Studio checks the tracking queue while the workspace loads the Session catalogue, Events and tracks. Only the workspace reads the catalogue. Job and camera recovery can both use that read as soon as it succeeds. Editing requires all three libraries. An idle launch leaves recording details and offline results unloaded.
 
 The workspace distinguishes a pending catalogue from an empty one. **Reload** discards the previous links before requesting replacements. A failed catalogue read leaves the queue available for retry. A failed queue read leaves the Session list usable. Once Studio matches the queue against the catalogue, it clears the queue. Rejoining an active camera cancels pending job, video and result reads, including a manual report open. Signing out also clears recovery state.
 
 ### Ownership across views
 
-[Session navigation](../frontend/src/activity/useSessionNavigation.ts) lives in Studio for the signed-in visit. It owns the home tab, selected Session, search filter, active view and return target. Only one review can be active.
+[Session navigation](../frontend/src/activity/useSessionNavigation.ts) lives in Studio while the page is open. It owns the home tab, selected Session, search filter, active view and return target. Only one review can be active.
 
 | View | Address | How return works |
 | --- | --- | --- |
@@ -361,7 +361,7 @@ An active view shows the Sessions tab. **Back to runs** selects that tab and the
 
 [The catalogue hook](../frontend/src/activity/useActivityCatalogue.ts) loads Sessions independently of Events and tracks. A successful Session list enables search, selection and, on desktop, saved **Run data**. A failed list offers **Reload**. Only a successful empty list shows the first Session invitation. The client clears old event names and track revisions on reload.
 
-On first open and explicit reload, all three reads start together. Studio keeps the last successful Events and tracks in memory for the signed-in visit. On return from the editor, the fresh Session request asks for owner-specific versions with `X-Check-Libraries: 1`. Each matching version allows reuse of that library. A missing or changed version requires a fresh read of that library. Local edits to either library, reload and sign-out discard the snapshot.
+On first open and explicit reload, all three reads start together. Studio keeps the last successful Events and tracks in memory while the page is open. On return from the editor, the fresh Session request asks for the library versions with `X-Check-Libraries: 1`. Each matching version allows reuse of that library. A missing or changed version requires a fresh read of that library. Local edits to either library and a reload discard the snapshot.
 
 Each library returns its version and contents from the same database snapshot. Optional version checks use a zero SQLite lock timeout. If a library is unavailable, the server can omit its version and still return Sessions. The track check reads stored revisions without decoding map geometry. Large revision histories still incur a scan.
 

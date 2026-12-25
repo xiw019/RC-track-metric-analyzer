@@ -589,32 +589,6 @@ class ReportReopenTests(unittest.TestCase):
                     # Only the editor preview aligns frames. The saved geometry answers the Run report.
                     self.assertEqual(align.call_count, int(calibrated and url == self.online))
 
-    def test_temporary_windows_sharing_conflict_retries_only_the_rename(self):
-        path = self.folder / 'marks.json'
-        self.store.atomic_json(path, dict(lap=1))
-        original = path.read_bytes()
-        replace = Path.replace
-        blocked = PermissionError('Temporary sharing conflict')
-        blocked.winerror = 5
-        attempts = []
-
-        def commit(staged, target):
-            self.assertEqual(path.read_bytes(), original)
-            attempts.append(staged.read_bytes())
-            if len(attempts) == 1:
-                raise blocked
-            return replace(staged, target)
-
-        with patch.object(Path, 'replace', commit):
-            self.store.atomic_json(path, dict(lap=2))
-        self.assertEqual(attempts, [path.read_bytes()] * 2)
-        self.assertNotEqual(path.read_bytes(), original)
-        with patch.object(Path, 'replace', side_effect=blocked) as denied:
-            with self.assertRaises(PermissionError):
-                self.store.atomic_json(path, {})
-        self.assertEqual(denied.call_count, 4)
-        self.assertEqual(path.read_bytes(), attempts[-1])
-
     def test_rename_and_rerun_are_visible_in_both_views(self):
         for url in (self.online, self.saved):
             self.assertEqual(self.read(url)['cars'][0]['name'], 'Amber')

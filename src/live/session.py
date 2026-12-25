@@ -407,10 +407,6 @@ class LiveSession:
             if begin:
                 return self.arm()
 
-    def picture(self, serial: int, after: int, timeout: float = 1.) -> tuple[int, int, bytes] | None:
-        result = self.preview(serial, after, timeout)
-        return result[:3] if result else None
-
     def preview(self, serial: int, after: int, timeout: float = 1.):
         """Publish boxes with their own JPEG, independent of the status poll."""
         with self._change:

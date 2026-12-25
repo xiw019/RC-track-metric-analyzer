@@ -179,7 +179,7 @@ class LiveTrackTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 session.detect_track()
             session._arrived(1, .1, scene())
-            self.assertEqual(session.picture(1, 0)[1], 1)
+            self.assertEqual(session.preview(1, 0)[1], 1)
             with session._change:
                 session._invalidate_map()
             release.set()

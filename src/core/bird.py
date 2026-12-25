@@ -20,10 +20,6 @@ from .tile_fit import camera_pixels, fit_tiles
 CACHE_VERSION = 3
 
 
-def read_optional(path):
-    return json.loads(path.read_text(encoding='utf8')) if path.is_file() else None
-
-
 def file_key(video):
     stat = video.stat()
     return [stat.st_size, stat.st_mtime_ns]

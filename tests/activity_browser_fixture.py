@@ -1,6 +1,7 @@
 """Exercise activity management using a temporary, calibrated oval."""
 
 from hashlib import sha256
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -24,11 +25,11 @@ def check_activities():
         asset, car, video = oval_measurement(store)
         studio = library / 'studio' / asset
         studio.mkdir(parents=True)
-        store.atomic_json(studio / 'tracks.json', dict(video=video, start_frame=0,
-                                                       end_frame=video['frames'] - 1, cars=[car]))
+        (studio / 'tracks.json').write_text(json.dumps(dict(video=video, start_frame=0,
+                                                       end_frame=video['frames'] - 1, cars=[car])))
         calibration = studio / 'calibration.json'
-        store.atomic_json(calibration, dict(points=[[10, 10], [310, 10], [310, 170], [10, 170]],
-                                            width=6, height=3.2, finish=[[90, 10], [90, 60]], use_grid=False))
+        calibration.write_text(json.dumps(dict(points=[[10, 10], [310, 10], [310, 170], [10, 170]],
+                                            width=6, height=3.2, finish=[[90, 10], [90, 60]], use_grid=False)))
         for path in (library / 'videos' / 'Oval.avi', studio / 'tracks.json', calibration):
             originals[path] = sha256(path.read_bytes()).digest()
 

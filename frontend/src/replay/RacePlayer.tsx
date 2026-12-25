@@ -99,7 +99,7 @@ export default function RacePlayer({
   const canPlay = preview || (fallback && stillState !== "failed");
   const editable = !disabled && !playing;
   const scope = editable ? [v.id, mode, frame].join("/") : undefined;
-  const { point, drag, begin, move, end, cancel, interrupted } = useBoxDrag(scope, v, "pixel");
+  const { point, drag, begin, move, end, cancel, interrupted } = useBoxDrag(scope, v);
   const draft = drag && mode === "select" && onBox ? dragBox(...drag) : null;
   const inFrame = () =>
     preview

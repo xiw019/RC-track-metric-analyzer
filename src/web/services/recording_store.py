@@ -7,7 +7,6 @@ import logging
 import os
 import re
 import threading
-import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -402,19 +401,3 @@ class RecordingStore:
 
     def artifact(self, username, video_id, name):
         return self.recording(username, video_id).artifact(name)
-
-    @staticmethod
-    def atomic_json(path, value):
-        temp = path.with_suffix('.tmp')
-        temp.write_text(json.dumps(value, allow_nan=False), encoding='utf-8')
-        # Windows readers outside Studio's publication lock can briefly
-        # prevent replacement. Retry only the commit of the same staged bytes.
-        for delay in (0.001, 0.004, 0.016):
-            try:
-                temp.replace(path)
-                return
-            except PermissionError as exc:
-                if getattr(exc, 'winerror', None) not in (5, 32):
-                    raise
-                time.sleep(delay)
-        temp.replace(path)
