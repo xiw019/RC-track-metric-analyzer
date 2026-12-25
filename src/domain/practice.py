@@ -371,10 +371,11 @@ def possible_return(previous: Track, incoming: Track, *, crowded: bool,
         return False
     if previous.paint is not None and incoming.paint is not None and previous.paint != incoming.paint:
         return False
-    if gap > REJOIN and incoming.confirmed and not previous.uncertain:
-        if (not crowded or distinctive_body(previous, incoming)) and follows_route(previous, incoming):
+    if incoming.confirmed and not previous.uncertain:
+        # A lone car can cross much of the course while it is briefly hidden.
+        if (not crowded or gap > REJOIN and distinctive_body(previous, incoming)) and follows_route(previous, incoming):
             return True
-        if crowded and supports_return(previous, incoming, field_tracks):
+        if crowded and gap > REJOIN and supports_return(previous, incoming, field_tracks):
             return True
     before, after = previous.observation, incoming.initial
     if not .65 <= after.size / before.size <= 1.55:
