@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from ..analysis import metrics
-from ..analysis.timing import default_finish, session_laps
+from ..analysis.timing import CONTINUOUS, measured_finish, session_laps
 from ..core.bird import GroundMotion, TrackPlane
 from .schemas import Calibration, TimingLine
 
@@ -56,21 +56,9 @@ def _default_finish(cars, fps, world):
     """The line the system chooses when the driver placed none, on the car with the most positions."""
     def measured(car):
         return [row for row in car['samples'] if row['observed'] and (not world or row.get('world') is not None)]
-    rows = max(map(measured, cars), key=len, default=[])
-    boxes = [max(row['bbox'][2:]) for row in rows if row.get('bbox')]
-    if len(rows) < 2 or not boxes:
-        return None
-    size = float(np.median(boxes))
-    if world:
-        # Metres per pixel along the path turn the size of the box into metres.
-        steps = [(math.dist(a['world'], b['world']), math.dist((a['x'], a['y']), (b['x'], b['y'])))
-                 for a, b in zip(rows, rows[1:])]
-        scale = [metres / pixels for metres, pixels in steps if pixels > 1]
-        if not scale:
-            return None
-        size *= float(np.median(scale))
-    path = [(row['frame'], row['world'] if world else (row['x'], row['y'])) for row in rows]
-    return default_finish(path, size, gap=max(1., .25 * fps))
+    rows = [(row['frame'], (row['x'], row['y']), max(row['bbox'][2:]) if row.get('bbox') else None,
+             row['world'] if world else None) for row in max(map(measured, cars), key=len, default=[])]
+    return measured_finish(rows, gap=max(1., CONTINUOUS * fps))
 
 
 def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | GroundMotion | None = None,

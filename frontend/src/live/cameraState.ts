@@ -54,6 +54,8 @@ export type Status = {
   seconds: number;
   area: Point[];
   finish: Point[];
+  /** The system chose the finish line that times the laps. */
+  finish_default?: boolean;
   cars: LiveCar[];
   unlinked_clips?: string[];
   tracking: boolean;
@@ -84,13 +86,27 @@ const hints = {
   area: "Click around the outside of the track, then choose Save area.",
   finish: "Click both ends of the finish line.",
 };
-const confirmMarks = "Confirm the track area and finish line before starting.";
+const confirmMarks = "Confirm the track area before starting.";
+
+/** A driver may still draw a line while timing runs without one of their own. */
+export function linePending(s: Status) {
+  return s.tracking && (!s.finish.length || !!s.finish_default);
+}
+
+export function startLine(s: Status) {
+  if (!linePending(s)) return "";
+  return s.finish.length
+    ? "Start line chosen automatically."
+    : "Choosing a start line…";
+}
 
 export function cameraHint(s: Status, mode?: Mode) {
   if (mode) return hints[mode];
+  const line = startLine(s);
+  if (line) return line;
   if (s.track || s.selected_only || (s.run_id && s.tracking)) return "";
-  if (s.state === "live" && !s.finish.length)
-    return "Mark the track area and the finish line first.";
+  if (s.state === "live" && !s.area.length)
+    return "Mark the track area first.";
   return s.tracking ? "Automatic timing saves as you drive." : confirmMarks;
 }
 
@@ -157,7 +173,7 @@ export function setupHint(s: Status) {
   if (!s.area.length)
     return "Grid found. Mark the track area in the camera picture.";
   if (!s.finish.length)
-    return "Check the outline and mark the finish line in the camera picture.";
+    return "Check the outline, then find cars. A start line is chosen automatically unless you mark one.";
   return "Check the marks, then find cars.";
 }
 

@@ -9,6 +9,7 @@ import {
   isPreview,
   emptyBoard,
   setupHint,
+  linePending,
   awaitsDetection,
   trackState,
 } from "../src/live/cameraState.ts";
@@ -16,7 +17,7 @@ import {
 const live = { state: "live", cars: [], area: [], finish: [] };
 
 test("only fresh automatic timing can report cars awaiting identity", () => {
-  const all = { ...live, automatic: true, tracking: true };
+  const all = { ...live, automatic: true, tracking: true, finish: [[1, 2], [3, 4]] };
   const active = { ...all, identifying: 2, delay: 1 };
   assert.equal(identifyingCount(all), 0);
   assert.equal(emptyBoard(all), "Waiting for cars…");
@@ -52,6 +53,19 @@ test("explicit modes take precedence over automatic guidance and a saved map", (
     setupHint({ ...setup, area: [[1, 2]], finish: [[2, 3]] }),
     "Check the marks, then find cars.",
   );
+});
+
+test("timing without a drawn line says how the start line is found", () => {
+  const all = { ...live, automatic: true, run_id: "one", scope: "all", tracking: true };
+  assert.equal(cameraHint(all), "Choosing a start line…");
+  const chosen = { ...all, finish: [[1, 2], [3, 4]], finish_default: true };
+  assert.equal(cameraHint(chosen), "Start line chosen automatically.");
+  assert.equal(linePending(chosen), true);
+  // The driver's own line needs no message and stays locked while timing runs.
+  const drawn = { ...chosen, finish_default: false };
+  assert.equal(cameraHint(drawn), "");
+  assert.equal(linePending(drawn), false);
+  assert.equal(linePending({ ...live, tracking: false }), false);
 });
 
 test("a manual capture only previews and records", () => {

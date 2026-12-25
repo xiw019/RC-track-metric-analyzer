@@ -341,7 +341,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         with camera.command(capture_id) as session:
             saved = session.set_marks(body.area, body.finish, track_id=track_id, begin=begin)
             remember_finish(username, session, saved)
-        if track_id and begin:
+        if track_id and begin and body.finish:
             try:
                 _, query = session.floor(track_id, active=True)
                 TrackRecognition(store, username, session.activity_id, track_id).remember(query)

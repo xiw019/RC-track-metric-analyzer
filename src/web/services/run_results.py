@@ -189,7 +189,8 @@ def _live_state(db, run):
     geometry = json.loads(row[0]) if row else {}
     mapped = 'matrix' in geometry
     return dict(open=bool(open_run), calibrated=mapped, track_detected=mapped and bool(geometry.get('area')),
-                finish=dict(placed=len(geometry.get('finish') or ()) == 2, default=False), lap_length=None)
+                finish=dict(placed=len(geometry.get('finish') or ()) == 2, default=bool(geometry.get('default'))),
+                lap_length=None)
 
 
 def _recorded_state(db, link, analysis):

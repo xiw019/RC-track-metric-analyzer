@@ -20,6 +20,28 @@ class Plane:
     corners: np.ndarray
 
 
+def floor_metres(points, projection):
+    """Camera pixels on the floor of a recognized track, or None without one."""
+    if not projection or 'matrix' not in projection:
+        return None
+    return (floor_points(points, projection['matrix'], projection['lens']) / projection['ppm']).tolist()
+
+
+def on_camera(points, projection):
+    """Floor metres of a recognized track as camera pixels."""
+    pixels = np.float64(points) * projection['ppm']
+    return camera_pixels(pixels, np.linalg.inv(np.float64(projection['matrix'])), projection['lens']).tolist()
+
+
+def with_finish(projection, finish, default):
+    """The saved view with another line. default tells that the system chose it."""
+    if projection is None:
+        return None
+    if 'matrix' in projection:
+        finish = floor_points(finish, projection['matrix'], projection['lens']).round(2).tolist()
+    return dict(projection, finish=finish, default=default)
+
+
 def _edges(frame):
     small = cv2.resize(frame, (320, 180), interpolation=cv2.INTER_AREA)
     return cv2.Canny(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), 28, 72)

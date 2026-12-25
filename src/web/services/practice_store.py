@@ -9,11 +9,12 @@ import shutil
 import time
 from threading import Event, Lock
 
+from ...analysis.timing import LIVE, Clock
 from ...domain.activity import Run
 from . import practice_identity as identity
 from .activity_catalogue import VISIBLE_RUNS, CatalogueUnavailable, Conflict, NotFound
 from .activity_workspace import ActivityWorkspace
-from .practice_writer import Measurements, PracticeWriter
+from .practice_writer import Measurements, PracticeWriter, save_laps
 from .vehicle_directory import add_entry
 
 
@@ -169,6 +170,39 @@ class PracticeStore:
                 raise Conflict('This Stint cannot accept another observation track.')
             identity.add_track(db, stint, at, 'resume', profile)
             db.execute('UPDATE stints SET seen=? WHERE id=?', (at, stint))
+
+    def retime(self, finish, projection):
+        """Measure the laps of this Run and view again from the saved positions and another line.
+
+        Return the clock and the laps of every Stint, so that open Stints continue from them.
+        """
+        self.flush()
+        timed = {}
+        with self.catalogue.transaction(write=True) as db:
+            view = projection and projection['id']
+            stints = db.execute("""SELECT s.id FROM stints s LEFT JOIN live_geometry g ON g.stint=s.id
+                WHERE s.run=? AND json_extract(g.projection, '$.id') IS ?""", (self.run.id, view)).fetchall()
+            for stint, in stints:
+                clock, laps = Clock(finish, LIVE), []
+                # A resumed car never continues the lap from before its absence.
+                resumed = [row[0] for row in db.execute(
+                    'SELECT started FROM practice_tracks WHERE stint=? ORDER BY started DESC', (stint,))][:-1]
+                for at, x, y in db.execute("""SELECT at, x+width/2, y+height/2 FROM positions
+                        WHERE stint=? ORDER BY at""", (stint,)):
+                    restart = False
+                    while resumed and at >= resumed[-1]:
+                        resumed.pop()
+                        restart = True
+                    if lap := clock.observe(at, (x, y), restart=restart):
+                        laps.append(lap)
+                db.execute('DELETE FROM passages WHERE stint=?', (stint,))
+                db.execute('UPDATE stints SET summary=NULL WHERE id=?', (stint,))
+                if laps:
+                    save_laps(db, [(stint, n, lap.at, lap.duration) for n, lap in enumerate(laps, 1)])
+                db.execute('UPDATE live_geometry SET projection=? WHERE stint=?', (json.dumps(projection), stint))
+                timed[stint] = clock, laps
+        self.projection = projection
+        return timed
 
     def sample(self, stint, at, box):
         self.pending.append((stint, at, *box))

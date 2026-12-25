@@ -73,6 +73,14 @@ export default function LiveCamera(props: CameraProps) {
     if (track?.state === "lost") enter();
   }, [track?.state]);
 
+  // The driver's line measures the laps of the default line again. Read them from the start.
+  const [remeasured, setRemeasured] = useState(0);
+  const wasDefault = useRef(false);
+  useEffect(() => {
+    if (wasDefault.current && !status?.finish_default) setRemeasured((n) => n + 1);
+    wasDefault.current = !!status?.finish_default;
+  }, [status?.finish_default]);
+
   useLayoutEffect(() => {
     if (status) enter();
   }, [status?.capture_id, status?.run_id, previewId]);
@@ -324,6 +332,7 @@ export default function LiveCamera(props: CameraProps) {
   if (!status.run_id) return capture;
   return (
     <RunWorkbench
+      key={remeasured}
       source={{ kind: "timing", sessionId: session.id, runId: status.run_id }}
       title={status.run_name ?? session.name}
       focusCapture={!!panel}

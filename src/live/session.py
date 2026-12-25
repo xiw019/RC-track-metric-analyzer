@@ -73,6 +73,7 @@ class LiveSession:
         # Short enough to type on a phone. The port is open only during a live session.
         self.key = '' if device else ''.join(secrets.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(10))
         self.area, self.finish = [], []
+        self.finish_default = False  # the system chose self.finish
         self.parts: list[tuple[Path, list[float]]] = []
         self.refused = 0
         self.error = ''
@@ -224,6 +225,9 @@ class LiveSession:
                 self._serial += 1
             self._times.append(seconds)
             if self.practice:
+                if self.practice.marks and self.practice.default and not self.finish:
+                    self.finish, self.finish_default = self.practice.marks[1], True
+                    self._remember()
                 self._boxes = tuple((c['id'], c['position']['observed'], *map(round, c['position']['bbox']))
                                     for c in self.practice.board if c['position'])
                 self._elapsed = seconds
@@ -299,13 +303,16 @@ class LiveSession:
             if reuse_finish and track and self._prior.get('finish'):
                 try:
                     if track.check.same_view(self._prior.get('anchors')):
+                        self.finish_default = self._prior.get('default', False)
                         self._apply_finish(self._prior['finish'], remember=False)
                 except (ValueError, TypeError, IndexError, OverflowError):
                     self.finish = []
 
     def _apply_finish(self, line, *, remember):
         """A saved line can be shown before the driver draws a missing area."""
-        if (len(line) != 2 or not all(0 <= x <= WIDTH and 0 <= y <= HEIGHT for x, y in line)
+        # A default can end outside the picture. The cars that chose it crossed it inside.
+        inside = self.finish_default or all(0 <= x <= WIDTH and 0 <= y <= HEIGHT for x, y in line)
+        if (len(line) != 2 or not inside
                 or math.dist(*line) < 2):
             return
         self.finish = line
@@ -334,6 +341,7 @@ class LiveSession:
             if not accepted:
                 return
             track.registration = decision
+            self.finish_default = False
             return self._apply_finish(finish, remember=True)
 
     def track_image(self, key):
@@ -358,11 +366,17 @@ class LiveSession:
             if not projection:
                 projection = dict(id=secrets.token_hex(12), width=WIDTH, height=HEIGHT,
                                   area=self.area, finish=self.finish)
-            self.practice.arm(self.area, self.finish, projection)
-            if remember and self.device and self._map and not self._map.check.misses:
-                self._prior = dict(scope=self.finish_scope, finish=self.finish,
-                                   anchors=self._map.check.anchors())
-                return self._prior
+            default = bool(self.finish) and self.finish_default
+            self.practice.arm(self.area, self.finish, dict(projection, default=default), default=default)
+            if remember and self.finish and not default:
+                return self._remember()
+
+    def _remember(self):
+        """Keep the line for this view after a reconnection. Only a driver's line is saved for later Runs."""
+        if self._map and not self._map.check.misses:
+            self._prior = dict(scope=self.finish_scope, finish=self.finish, anchors=self._map.check.anchors(),
+                               **(dict(default=True) if self.finish_default else {}))
+            return self._prior
 
     def choose(self, token):
         with self._change:
@@ -383,7 +397,12 @@ class LiveSession:
             if self._track_state in ('missing', 'lost'):
                 self._track_state = None
             if self.practice.marks:
-                raise ValueError('End automatic timing before changing the track.')
+                if [*map(tuple, area)] != [*map(tuple, self.area)]:
+                    raise ValueError('End automatic timing before changing the track.')
+                self.practice.draw(finish)
+                self.finish, self.finish_default = finish, False
+                return self._remember()
+            self.finish_default &= [*map(tuple, finish)] == [*map(tuple, self.finish)]
             self.area, self.finish = area, finish
             if begin:
                 return self.arm()
@@ -434,6 +453,7 @@ class LiveSession:
         board, identifying = p.timing
         result.update(automatic=True, storage=p.clips.policy, cars=[dict(c) for c in board],
                       tracking=bool(p.marks) and not failed, can_save=True,
+                      finish_default=bool(p.marks and p.default),
                       error=TIMING_STOPPED if failed else self.error or p.warning, recordings=p.clips.saved,
                       timing_health=dict(saved_at=p.store.saved_at, free_bytes=free_bytes,
                                          exits=[dict(item) for item in p.exits]),
