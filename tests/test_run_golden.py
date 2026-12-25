@@ -41,7 +41,7 @@ STINTS = [(10.5, [3, 2], True, False, 'absent'), (1, [7], True, False, 'interrup
 def serve(enter, root):
     """Start the desktop API on one library. Call again to model a restart."""
     with patch.dict(os.environ, RC_STUDIO_DATA=str(root)):
-        app = create_api(desktop=True, serve_frontend=False)
+        app = create_api(serve_frontend=False)
     client = enter(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
     return lambda path, **kwargs: client.request(kwargs.pop('method', 'GET'), '/api' + path,
                                                  **kwargs).raise_for_status()

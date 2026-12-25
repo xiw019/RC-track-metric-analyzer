@@ -11,9 +11,9 @@ type Snapshot<T> = { items: T[]; version: string | null };
 type LibrarySnapshot = { events: Snapshot<RaceEvent>; tracks: Snapshot<Track> };
 
 // Events and tracks outlive an editor visit. The next catalogue read only
-// compares their versions. A local edit, a reload and signing out drop them.
+// compares their versions. A local edit and a reload drop them.
 let cache: LibrarySnapshot | null = null;
-export function forgetLibraries() {
+function forgetLibraries() {
   cache = null;
 }
 

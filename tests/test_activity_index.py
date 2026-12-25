@@ -22,7 +22,7 @@ class ActivityIndexTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         with patch.dict('os.environ', RC_STUDIO_DATA=str(root)):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         self.client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
         self.ws = ActivityWorkspace(RecordingStore(root), 'local')
         self.day = date(2026, 12, 17)

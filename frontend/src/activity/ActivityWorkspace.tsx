@@ -53,7 +53,6 @@ const RunResults = lazy(() => import("../analysis/workbench/RunResults"));
 const LiveCamera = lazy(() => import("../live/LiveCamera"));
 
 type Props = {
-  desktop: boolean;
   navigation: SessionNavigation;
   jobs: ActiveJob[];
   disabled: boolean;
@@ -68,7 +67,6 @@ function writeSession(owner: Activity | undefined, path: string, body: object, m
 }
 
 export default function ActivityWorkspace({
-  desktop,
   navigation,
   jobs,
   disabled,
@@ -336,7 +334,7 @@ export default function ActivityWorkspace({
         upload={upload}
         save={(path, body, method) => save(session, path, body, method)}
         remove={(run) => setActive({ kind: "confirm", session, run })}
-        camera={desktop ? openCamera : undefined}
+        camera={openCamera}
         importRun={(file) => {
           close();
           importVideo(file, session);
@@ -413,7 +411,7 @@ export default function ActivityWorkspace({
         <div className="push" />
         {tab === "sessions" && (
           <>
-            {desktop && !live && (
+            {!live && (
               <button
                 className="cameraEntry"
                 disabled={blocked}
@@ -450,7 +448,7 @@ export default function ActivityWorkspace({
           </>
         )}
       </header>
-      {desktop && !(view && saving) && (!live || missing) && (
+      {!(view && saving) && (!live || missing) && (
         <CameraSessionRecovery
           key={missing}
           sessionId={missing}

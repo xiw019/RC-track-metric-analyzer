@@ -15,7 +15,6 @@ type BarProps = {
   status: Status;
   live: boolean;
   busy: boolean;
-  marking: boolean;
   stale: boolean;
   children?: ReactNode;
   record: (id: string) => void;
@@ -94,12 +93,10 @@ function CaptureActions({
   status,
   live,
   busy,
-  marking,
   record,
   stop,
 }: BarProps) {
   const previewId = status.preview_id;
-  const scanning = status.track?.state === "scanning";
   if (previewId)
     return (
       <>
@@ -108,7 +105,7 @@ function CaptureActions({
         </button>
         <button
           className="cta"
-          disabled={busy || !live || marking || scanning}
+          disabled={busy || !live}
           onClick={() => record(previewId)}
         >
           Start recording
@@ -184,11 +181,6 @@ export function CameraBar(props: BarProps) {
           {warning}
         </small>
       )}
-      {live && status.behind > 1 && (
-        <small className="liveWarn">
-          <span>Catching up</span> <b>{seconds(status.behind, 1)}</b> s
-        </small>
-      )}
       <div className="push" />
       {props.children}
       <CaptureActions {...props} />
@@ -196,6 +188,7 @@ export function CameraBar(props: BarProps) {
   );
 }
 
+/** Track detection and car choice for automatic timing. */
 export function CameraGuide({
   status,
   busy,

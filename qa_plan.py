@@ -72,7 +72,7 @@ GROUPS = {
                 "motion_lock ort_detector reacquire rf_recovery tracker_adapters tracking_engine traffic",
     "grid": "drivable grid_detection lens_calibration seam_detection tile_fit track_alignment track_limits",
     "metrics": "bird chrono frame_reader g_meter session_laps",
-    "api": "accounts studio_api activity activity_api track_library registration analysis_contract "
+    "api": "studio_api activity activity_api track_library registration analysis_contract "
            "web_services track_publication export_session api_contract run_golden",
     "windows": "ai_install payload release windows_upgrade",
 }
@@ -87,7 +87,6 @@ RULES = (
     ("src/core/tracker_factory.py src/core/tracking_samples.py src/core/foreground.py",
      "live frame_reader web_services studio_api " + GROUPS["tracking"]),
     ("src/web/services/tracking_jobs.py", "frame_reader"),
-    ("src/live/timing.py src/live/rejoin.py", "tracker_adapters"),
     ("src/live/session.py src/live/continuous.py src/live/track.py", "live_track"),
     ("src/core/encoding.py", "live windows_camera studio_api"),
     ("src/domain/crossing.py src/core/lap_detector.py src/domain/practice.py",
@@ -150,7 +149,7 @@ RULES = (
      "src/web/services/track_publication.py src/web/routes/tracking.py",
      "web_services track_publication activity_api " + GROUPS["tracking"]),
     ("src/web/services/recording_store.py src/web/routes/recordings.py "
-     "src/web/camera.py src/web/preview.py src/web/routes/calibration.py src/auth.py", GROUPS["api"]),
+     "src/web/camera.py src/web/preview.py src/web/routes/calibration.py", GROUPS["api"]),
     ("src/live/*.py src/web/routes/live.py src/web/services/practice_*.py src/domain/practice.py src/domain/livery.py",
      "live windows_camera practice"),
     ("src/web/services/practice_*.py src/web/routes/live.py tests/practice_benchmark.py", "practice_storage"),

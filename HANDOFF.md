@@ -147,7 +147,7 @@ The priority groups describe impact. Use each numbered item as a review boundary
 
 ### P0.2 · Give trackers a common contract
 
-The [shared factory](src/core/tracker_factory.py) returns an initialized adapter to [the worker](src/web/services/tracking_jobs.py) and [live timing](src/live/timing.py). The Tracker protocol exposes ordered initial samples, frame updates and final association statistics. Optional preparation and rejoin callbacks bind once during selection. The worker may prefetch only when preparation is available. The live caller fills gaps while the adapter owns the engine's motion reset.
+The [shared factory](src/core/tracker_factory.py) returns an initialized adapter to [the worker](src/web/services/tracking_jobs.py), its only caller since the manual Live tracker was retired. The Tracker protocol exposes ordered initial samples, frame updates and final association statistics. An optional preparation callback binds once during selection. The worker may prefetch only when preparation is available.
 
 Preserve the selection order.
 
@@ -155,7 +155,7 @@ Preserve the selection order.
 2. If that fails with multiple selections, use [JointTracker](src/core/joint_tracker.py).
 3. For a single selection without a traffic tracker, try [MotionLock](src/core/motion_lock.py), then [HybridSingleObjectTracker](src/core/hybrid_tracker.py).
 
-Keep source frame numbers distinct from elapsed tracker indices. [Late corrections](src/core/tracking_samples.py) preserve measured observations and the prefix of a resumed track. Both motion resets require four path points. [Live rejoin](src/live/rejoin.py) checks this minimum alongside the existing time requirement. See [the two-recording comparison](docs/ReviewVerification.md#tracker-adapters).
+Keep source frame numbers distinct from elapsed tracker indices. [Late corrections](src/core/tracking_samples.py) preserve measured observations and the prefix of a resumed track. See [the two-recording comparison](docs/ReviewVerification.md#tracker-adapters).
 
 **Acceptance.** Exercise each engine, including fallback paths. Compare engine labels, boxes, states, observed flags, ReID hits, merge counts and recovered samples. Verify a resumed track keeps its prefix and that delayed revisions never overwrite measured observations. Preserve decode prefetch and cancellation. Benchmark before adding allocations in the frame loop.
 

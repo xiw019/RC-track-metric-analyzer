@@ -20,7 +20,7 @@ export async function checkPreviewReconnect({
   assert.equal(jpeg.headers()["x-rc-capture"], original.capture_id);
   const next = "b".repeat(24);
   const start = button("Start recording");
-  const overlay = home.locator(".livePicture svg");
+  const picture = home.locator(".livePicture");
   const commands = [];
   const watch = (request) => {
     const path = new URL(request.url()).pathname;
@@ -29,16 +29,18 @@ export async function checkPreviewReconnect({
   };
   page.on("request", watch);
   async function locked() {
-    await overlay.waitFor({ state: "hidden" });
+    await picture.waitFor({ state: "hidden" });
     assert.ok(await start.isDisabled());
     assert.ok(await button("Close").isEnabled());
-    assert.equal(await home.locator(".liveTools, .liveGuide").count(), 0);
     assert.equal(commands.length, 0);
   }
 
-  await button("Finish line").click();
-  await overlay.click({ position: { x: 24, y: 25 } });
-  await overlay.locator("circle").waitFor();
+  // A manual capture only previews and records. It never offers track marks.
+  await picture.waitFor();
+  assert.equal(
+    await home.locator(".liveTools, .liveGuide, .livePicture svg").count(),
+    0,
+  );
   let status = original;
   let frameId = next;
   await page.route(live, (route) => route.fulfill({ json: status }));
@@ -48,7 +50,7 @@ export async function checkPreviewReconnect({
       headers: { ...jpeg.headers(), "x-preview-id": frameId, "x-rc-capture": frameId },
     }),
   );
-  // The frame changes first. Never draw it with the old controls or half a line.
+  // The frame changes first. Never draw it under the old preview's controls.
   await home.getByText("Waiting for the first frame…").waitFor();
   await locked();
   status = {
@@ -82,27 +84,12 @@ export async function checkPreviewReconnect({
   );
   await locked();
   frameId = next;
-  await overlay.waitFor();
-  assert.equal(await overlay.locator("circle").count(), 0);
-  assert.equal(
-    await button("Finish line").getAttribute("aria-pressed"),
-    "false",
-  );
-  assert.ok(await start.isEnabled());
+  await picture.waitFor();
+  await start.and(page.locator(":enabled")).waitFor();
 
   await page.unroute(frames);
   await page.unroute(live);
   await expectMovingPreview();
-  await button("Finish line").click();
-  const saved = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === "/api/live/marks",
-  );
-  for (const y of [20, 100]) await overlay.click({ position: { x: 120, y } });
-  assert.equal((await saved).status(), 200);
-  assert.equal(
-    new URL(commands[0].url()).searchParams.get("preview_id"),
-    original.preview_id,
-  );
   // A second window closes this preview. Its request reaches the camera
   // only after the first window has started recording.
   const peer = await page.context().browser().newPage();
@@ -173,16 +160,11 @@ export async function checkPreviewReconnect({
   await peer.close();
   assert.equal((await read("live")).capture_id, recording.capture_id);
   page.off("request", watch);
-  assert.equal(commands.length, 2);
-  for (const command of commands)
-    assert.equal(command.headers()["x-rc-capture"], original.capture_id);
-  assert.deepEqual(commands[1].postDataJSON(), {
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0].headers()["x-rc-capture"], original.capture_id);
+  assert.deepEqual(commands[0].postDataJSON(), {
     preview_id: original.preview_id,
   });
-  assert.deepEqual(
-    (await read("live")).finish,
-    commands[0].postDataJSON().finish,
-  );
   console.log(
     "Preview reconnect, stale frames and intentional recording handoff passed.",
   );

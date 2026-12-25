@@ -1,7 +1,5 @@
 # Build and test Studio
 
-Routine account logins are read-only. Registration and first-login credential upgrades reserve users.json.tmp beside users.json. If a write is interrupted, stop account writers and inspect both files before moving aside a stale temporary file. Preserve the original credentials.
-
 Read the [system architecture](Architecture.md) for runtime and data ownership. The [engineering handoff](../HANDOFF.md) covers the shipped baseline, open work and checks for each change.
 
 See the [module guide and regression checks](Refactoring.md) for the editor, analysis renderer, API and tracking worker.
@@ -115,12 +113,7 @@ cd ..
 python desktop.py --open
 ```
 
-| Local mode | Address | Session storage |
-| --- | --- | --- |
-| `python desktop.py --open` | [Local Studio](http://127.0.0.1:8787/) | `local_data/users/local/` |
-| `python studio.py` | [Studio with accounts](http://127.0.0.1:8000/) | `data/users/<username>/` |
-
-Both servers listen on localhost. Account mode uses `data/users.json` and each account's video library. Create an account with `python -c "from src.auth import UserManager; print(UserManager('data/users.json').register('name', 'password'))"`. After a successful rerun Studio keeps the prior result as `previous.json`.
+Studio has one local owner and no accounts. `python desktop.py --open` serves [Local Studio](http://127.0.0.1:8787/) on localhost and keeps Sessions under `local_data/users/local/`. An earlier account library under `data/users/<username>/` is no longer read. After a successful rerun Studio keeps the prior result as `previous.json`.
 
 Git excludes recordings, model checkpoints, installed runtimes and binaries. To enable CPU detection from source, install `onnxruntime` and supply `models/rf-detr-small/mini-z.onnx`. The build steps below cover exporting this model. CUDA requires compatible PyTorch, Torchvision, Transformers and Safetensors packages and the RF-DETR Small checkpoint. OpenCV tracking works without the model.
 
@@ -128,7 +121,7 @@ With local Studio running, use `python export_session.py` for the first availabl
 
 ### Frontend development
 
-Run `python studio.py`, then `npm run dev` inside `frontend`. Vite proxies `/api` to the local backend. For normal use, build the frontend and let FastAPI serve it from the same origin. From the repository root, run these checks with a Node version that supports TypeScript stripping.
+Run `python dev.py`. It starts the preview backend on port 8790 and Vite, which proxies `/api` to it. For normal use, build the frontend and let FastAPI serve it from the same origin. From the repository root, run these checks with a Node version that supports TypeScript stripping.
 
 ```powershell
 python -m unittest discover -s tests -v

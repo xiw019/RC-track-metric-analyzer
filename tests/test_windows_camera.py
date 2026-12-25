@@ -26,7 +26,7 @@ class CameraTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         with patch.dict('os.environ', {'RC_STUDIO_DATA': temp.name}):
-            self.app = create_api(desktop=True, serve_frontend=False)
+            self.app = create_api(serve_frontend=False)
         self.client = self.enterContext(TestClient(
             self.app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
         self.camera = CameraDevice('Desk camera', '@device_one')
@@ -169,7 +169,7 @@ class CameraTests(unittest.TestCase):
         (dist / 'assets').mkdir(parents=True)
         (dist / 'index.html').write_text('Studio')
         with patch.dict('os.environ', {'RC_STUDIO_DATA': str(self.root)}):
-            app = create_api(desktop=True, frontend_dir=dist)
+            app = create_api(frontend_dir=dist)
         with TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)) as client:
             for url in ('/', '/?build=0.4.14.0'):
                 document = client.get(url)
@@ -225,14 +225,14 @@ class CameraTests(unittest.TestCase):
                 runs = reply.json()['session']['runs']
                 self.assertEqual(len(runs), reserved)
                 self.assertFalse(any(run['sources'] for run in runs))
-                self.assertFalse(any(t.is_alive() for t in capture._threads))
+                self.assertFalse(capture._thread.is_alive())
                 self.assertFalse(list((self.root / 'users/local').rglob('*.mp4')))
                 if automatic is None:
                     self.assertEqual(first.headers['X-Preview-Id'], live['preview_id'])
                 else:
                     self.assertNotIn('X-Preview-Id', first.headers)
 
-    def test_reconnected_preview_rejects_old_record_and_edit_commands(self):
+    def test_reconnected_preview_rejects_old_record_commands_and_never_takes_marks(self):
         from threading import Event
         from types import SimpleNamespace
 
@@ -257,11 +257,12 @@ class CameraTests(unittest.TestCase):
             retrying.set()
             return not reconnect.wait(10)  # The retry timer elapsed without cancellation.
 
-        def reject_edits(token):
+        def reject_edits():
+            # Track marks and detection belong to automatic timing in every manual stage.
             with patch('src.live.session.scan_track', return_value=None) as scan:
-                edit = self.client.put('/api/live/marks', params=token, json={'finish': [[5, 1], [65, 2]]})
+                edit = self.client.put('/api/live/marks', json={'finish': [[5, 1], [65, 2]]})
                 self.assertEqual(edit.status_code, 409)
-                self.assertEqual(self.client.post('/api/live/track', params=token).status_code, 409)
+                self.assertEqual(self.client.post('/api/live/track').status_code, 409)
                 self.assertIsNone(session._scan)
                 scan.assert_not_called()
 
@@ -271,9 +272,7 @@ class CameraTests(unittest.TestCase):
         session = self.app.state.live.session
         self.assertTrue(frames[0].wait(5))
         old = dict(preview_id=self.client.get('/api/live').json()['preview_id'])
-        marks = dict(area=[[1, 1], [100, 1], [100, 100]], finish=[[50, 5], [50, 40]])
-        initial = self.client.put('/api/live/marks', json=marks).json()
-        self.assertEqual((initial['area'], initial['finish']), (marks['area'], marks['finish']))
+        reject_edits()
         with patch.object(session._cancel, 'wait', side_effect=retry):
             try:
                 disconnect[0].set()
@@ -294,11 +293,9 @@ class CameraTests(unittest.TestCase):
         self.assertNotIn('retrying_camera', live)
         self.assertNotEqual(old, fresh)
         self.assertEqual(self.client.get('/api/live/frame').headers['X-Preview-Id'], fresh['preview_id'])
-        reject_edits(old)
+        reject_edits()
         self.assertEqual((live['area'], live['finish']), ([], []))
-        self.assertEqual(self.client.get('/api/live').json()['finish'], [])
 
-        self.client.put('/api/live/marks', params=fresh, json=marks).raise_for_status()
         try:
             self.client.post('/api/live/record', json=fresh).raise_for_status()
             self.assertFalse(frames[2].is_set())
@@ -311,16 +308,16 @@ class CameraTests(unittest.TestCase):
         recording = self.client.get('/api/live').json()
         self.assertNotEqual(recording['capture_id'], live['capture_id'])
         self.client.headers['X-RC-Capture'] = recording['capture_id']
-        reject_edits(fresh)
-        self.assertEqual((recording['area'], recording['finish']), (marks['area'], marks['finish']))
+        reject_edits()
+        self.assertEqual((recording['area'], recording['finish']), ([], []))
         self.assertNotIn('preview_id', recording)
         frame = self.client.get('/api/live/frame')
         self.assertEqual(frame.status_code, 200)
         self.assertEqual(frame.headers['X-RC-Capture'], recording['capture_id'])
         self.assertNotIn('X-Preview-Id', frame.headers)
         disconnect[2].set()
-        session._threads[0].join(5)
-        self.assertFalse(session._threads[0].is_alive())
+        session._thread.join(5)
+        self.assertFalse(session._thread.is_alive())
         stopped = self.client.get('/api/live').json()
         self.assertTrue(stopped['error'])
         self.assertNotIn('retrying_camera', stopped)
@@ -337,8 +334,6 @@ class CameraTests(unittest.TestCase):
             self.assertFalse(preview['can_save'])
             self.assertFalse(list((self.root / 'users/local/live').iterdir()))
             self.assertEqual(self.client.post('/api/live/record', json={'preview_id': 'a'*24}).status_code, 409)
-            marks = dict(finish=[[50, 5], [50, 100]])
-            self.client.put('/api/live/marks', json=marks).raise_for_status()
             request = dict(preview_id=preview['preview_id'])
             other = self.peer()
             self.assertEqual(other.post('/api/live/record', json=request).status_code, 409)
@@ -348,7 +343,6 @@ class CameraTests(unittest.TestCase):
             live = self.wait_for(lambda s: s['can_save'])
             self.assertNotIn('preview_id', live)
             self.assertNotEqual(live['capture_id'], preview['capture_id'])
-            self.assertEqual(live['finish'], marks['finish'])
             # An old Close from the preview must never discard the recording.
             self.assertEqual(self.client.post('/api/live/stop', json={'save': False}).status_code, 409)
             self.assertTrue(other.get('/api/live').json()['can_save'])
@@ -377,8 +371,6 @@ class CameraTests(unittest.TestCase):
                 ('POST', 'arm', None),
                 ('POST', 'choose/old', None),
                 ('POST', 'matches/old', dict(action='decline', token='a' * 64)),
-                ('GET', 'find?connection=1&frame=0', None),
-                ('POST', 'cars', dict(connection=1, frame=0, cars=[dict(id=1, name='Blue', bbox=[1, 1, 9, 9])])),
                 ('POST', 'stop', dict(save=False)),
             ]
             for client in (self.client, other):  # Stale window, then no precondition.
@@ -391,7 +383,6 @@ class CameraTests(unittest.TestCase):
             self.assertEqual(still_live['finish'], current['finish'])
             self.assertTrue(still_live['can_save'])
             other.headers['X-RC-Capture'] = new['capture_id']
-            other.put('/api/live/marks', json=marks).raise_for_status()
             saved = other.post('/api/live/stop', json={'save': True}).json()
             self.assertEqual(len(saved['sources']), 1)
             reopened = self.client.get('/api/activities/' + self.session['id']).json()
@@ -411,8 +402,6 @@ class CameraTests(unittest.TestCase):
             self.assertFalse(live['key'])
             self.assertEqual(self.client.get('/api/live/frame').status_code, 200)
             self.assertEqual(self.client.post('/api/live/start', json=self.request).status_code, 409)
-            self.client.put('/api/live/marks', json={'finish': [[0, 1], [100, 1]]}).raise_for_status()
-            self.assertFalse((self.root / 'users/local/live.json').exists())
             saved = self.client.post('/api/live/stop', json={'save': True})
             self.assertEqual(saved.status_code, 200, saved.text)
             self.assertEqual(saved.json()['session']['runs'][0]['name'], 'Run 1')
@@ -462,7 +451,7 @@ class CameraTests(unittest.TestCase):
             self.assertEqual(self.client.post('/api/live/stop', json={'save': False}).status_code, 409)
             marks = dict(area=[[1, 1], [1279, 1], [1279, 719], [1, 719]], finish=[[640, 5], [640, 250]])
             self.client.put('/api/live/marks', json=marks).raise_for_status()
-            # Only a manual recording keeps a marks file. A Run keeps its confirmed finish in the library.
+            # A Run keeps its confirmed finish in the library. No capture writes a marks file.
             self.assertFalse(list((self.root / 'users/local').glob('live*.json')))
             self.client.post('/api/live/arm').raise_for_status()
             self.assertEqual(self.client.put('/api/live/marks', json=marks).status_code, 409)
@@ -475,13 +464,12 @@ class CameraTests(unittest.TestCase):
             self.assertGreaterEqual(len(record['laps']), 2)
             capture = self.app.state.live.session
             self.assertLessEqual(len(capture._times), 120)
-            self.assertLessEqual(len(capture._frames), 1)
             reply = self.client.post('/api/live/stop', json={})
             reply.raise_for_status()
             run, = reply.json()['session']['runs']
             self.assertEqual(run['id'], record['run'])
             self.assertTrue(run['sources'][0]['available'])
-            self.assertFalse(any(t.is_alive() for t in capture._threads))
+            self.assertFalse(capture._thread.is_alive())
         saved, = self.client.get(path).raise_for_status().json()['entries']
         self.assertEqual(saved['reason'], 'stopped')
         change = dict(stint=saved['id'], previous=saved['vehicle'], target=None,
@@ -552,10 +540,10 @@ class CameraTests(unittest.TestCase):
                 with patch.object(session.practice, 'frame', duplicate_lap), \
                         patch.object(session.practice, 'disconnect', closing), self.assertLogs('src.live'):
                     send.set()
-                    session._threads[0].join(5)
+                    session._thread.join(5)
                     statuses.append(self.client.get('/api/live').json())
                     reply = self.client.post('/api/live/stop', json={'save': True})
-                self.assertFalse(session._threads[0].is_alive())
+                self.assertFalse(session._thread.is_alive())
                 receiver.assert_called_once()
                 self.assertEqual(len(statuses), 2)
                 for status in statuses:
@@ -610,7 +598,7 @@ class CameraTests(unittest.TestCase):
         with patch.object(Measurements, 'apply', bounded), patch.object(session.practice, 'frame', write), \
                 patch.object(session.practice, 'disconnect', cleanup), self.assertLogs('src.live'):
             send.set()
-            session._threads[0].join(5)
+            session._thread.join(5)
             status = self.client.get('/api/live').json()
             reply = self.client.post('/api/live/stop', json={'save': True})
         self.assertEqual(codes, [sqlite3.SQLITE_FULL])

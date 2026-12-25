@@ -104,7 +104,7 @@ def main(runner='frontend/tests/runDesk.mjs', setup=None, verify=None):
             measured_run(Path(directory), *fixture)
         listener.bind(('127.0.0.1', 0))
         url = f'http://127.0.0.1:{listener.getsockname()[1]}'
-        app = create_api(desktop=True)
+        app = create_api()
         server = uvicorn.Server(uvicorn.Config(trace_catalogue_errors(app), log_level='warning', ws='none'))
         worker = threading.Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True)
         worker.start()

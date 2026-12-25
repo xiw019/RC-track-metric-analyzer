@@ -168,8 +168,7 @@ def preview(open_browser):
             baseline = sources()
             with backend() as process:
                 if vite is None:
-                    command = ["node", "node_modules/vite/bin/vite.js", "--mode", "studio",
-                               "--port", str(WEB_PORT), "--strictPort"]
+                    command = ["node", "node_modules/vite/bin/vite.js", "--port", str(WEB_PORT), "--strictPort"]
                     if open_browser:
                         command.append("--open")
                     vite = subprocess.Popen(command, cwd=WEB, stdin=subprocess.PIPE)

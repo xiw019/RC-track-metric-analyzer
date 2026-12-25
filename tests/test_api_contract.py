@@ -31,7 +31,7 @@ def kind(schema):
 def contract():
     """List each operation with its parameters, then each request model with its fields."""
     with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, RC_STUDIO_DATA=root):
-        spec = create_api(desktop=True, serve_frontend=False).openapi()
+        spec = create_api(serve_frontend=False).openapi()
     lines = []
     for path, operations in sorted(spec['paths'].items()):
         for method, operation in sorted(operations.items()):

@@ -41,7 +41,7 @@ class ReviewTests(unittest.TestCase):
         root = self.root / 'admission'
         measured_run(root, *seed(root))
         with patch.dict('os.environ', {'RC_STUDIO_DATA': str(root)}):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         app.state.live.host = '127.0.0.1'
         client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
         session = client.get('/api/activities').json()[0]
@@ -116,21 +116,6 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(len(replay), expected)
             for duration, lap in zip(live, replay):
                 self.assertAlmostEqual(duration, lap.lap_time)
-
-    def test_manual_cars_reorder_and_rename_without_sharing_laps(self):
-        with patch('src.live.session.threading.Thread.start'), patch('src.live.session.LiveTracker'), \
-                patch.object(LiveSession, '_still', return_value=(None, None)):
-            live = LiveSession(self.root, self.key, {'finish': [[0, 0], [1, 1]]}, host='127.0.0.1')
-            live._frames.append((0, b''))
-            live._cars = [dict(id=i, name='White', laps=[dict(time=i*4)]) for i in (1, 2)]
-            live.select_cars(0, 0, [dict(id=i, name='White') for i in (2, 1)])
-            self.assertEqual([c['laps'][0]['time'] for c in live._cars], [8, 4])
-            live._cars[0]['laps'].append(dict(time=7))
-            self.assertEqual(len(live._cars[1]['laps']), 1)
-            live.select_cars(0, 0, [dict(id=1, name='Mint'), dict(id=3, name='White')])
-            self.assertEqual([c['laps'] for c in live._cars], [[dict(time=4)], []])
-            live.select_cars(0, 0, [dict(id=2, name='Return')])
-            self.assertEqual([lap['time'] for lap in live._cars[0]['laps']], [8, 7])
 
     def test_confirmation_undo_and_trashed_profiles(self):
         profile = [[.55, .45], 16]

@@ -30,12 +30,10 @@ GET /api/jobs/{jid} path:jid:string
 POST /api/jobs/{jid}/cancel path:jid:string
 GET /api/live
 POST /api/live/arm header:X-RC-Capture?:null|string
-POST /api/live/cars header:X-RC-Capture?:null|string body:application/json:LiveCars
 POST /api/live/choose/{token} header:X-RC-Capture?:null|string path:token:string
 GET /api/live/devices
-GET /api/live/find header:X-RC-Capture?:null|string query:connection:integer query:frame:integer
 GET /api/live/frame query:after?:integer query:connection?:integer
-PUT /api/live/marks header:X-RC-Capture?:null|string query:begin?:boolean query:preview_id?:null|string query:track_id?:null|string body:application/json:LiveMarks
+PUT /api/live/marks header:X-RC-Capture?:null|string query:begin?:boolean query:track_id?:null|string body:application/json:LiveMarks
 GET /api/live/matches/{key} path:key:string
 POST /api/live/matches/{key} header:X-RC-Capture?:null|string path:key:string body:application/json:LiveDecision
 GET /api/live/photo-archive
@@ -43,11 +41,8 @@ PUT /api/live/photo-archive body:application/json:PhotoArchive
 POST /api/live/record header:X-RC-Capture?:null|string body:application/json:RecordPreview
 POST /api/live/start body:application/json:LiveStart
 POST /api/live/stop header:X-RC-Capture?:null|string body:application/json:LiveStop
-POST /api/live/track header:X-RC-Capture?:null|string query:preview_id?:null|string query:reuse_finish?:boolean
+POST /api/live/track header:X-RC-Capture?:null|string query:reuse_finish?:boolean
 GET /api/live/track/{key} path:key:string
-POST /api/login body:application/json:Credentials
-POST /api/logout
-GET /api/me
 GET /api/practice/{key}/identities path:key:string
 PATCH /api/practice/{key}/identities path:key:string body:application/json:StintBatch
 POST /api/practice/{key}/identities path:key:string body:application/json:VehicleName
@@ -107,7 +102,6 @@ MODEL Body_upload_api_videos_post file:string
 MODEL Calibration drive_mask?:DriveMask|null finish?:any[][] finish_reference?:integer height:number limits_checked?:boolean points:any[][] reference?:integer tile_points?:any[][]|null use_grid?:boolean width:number
 MODEL Car bbox:any[] id:integer name:string
 MODEL CarName name:string
-MODEL Credentials password:string username:string
 MODEL DigitalTrack id:string layouts?:TrackLayout[] name:string
 MODEL DriveMask holes?:any[][][] outer?:any[][]
 MODEL EventUpdate name:string version:integer
@@ -115,7 +109,6 @@ MODEL HTTPValidationError detail?:ValidationError[]
 MODEL Landmark local:any[] target:any[]
 MODEL LayoutDraft base_revision_id?:null|string holes?:any[][][] outer?:any[][] source_key?:null|string tile_size_m?:null|number video_id?:null|string
 MODEL LinkDraft asset_id:string end_frame?:integer|null start_frame?:integer|null version:integer
-MODEL LiveCars cars:Car[] connection:integer frame:integer
 MODEL LiveDecision action:string token:string
 MODEL LiveMarks area?:any[][] finish?:any[][]
 MODEL LiveStart activity_id:string automatic?:null|string device_id?:null|string name?:string preview?:boolean scope?:null|string

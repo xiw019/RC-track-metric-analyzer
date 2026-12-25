@@ -3,7 +3,6 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { FeedbackBanner } from "./flow/Feedback";
 import { LanguageSwitch } from "./locale/Language";
 import {
-  LogOut,
   Zap,
   LoaderCircle,
   BookOpen,
@@ -30,7 +29,6 @@ import {
   type Recovery,
   runChoices,
 } from "./activity/model";
-import { forgetLibraries } from "./activity/useActivityCatalogue";
 import { useSessionNavigation } from "./activity/useSessionNavigation";
 
 import { initialNavigation } from "./flow/navigation";
@@ -39,7 +37,6 @@ import { RunWrite } from "./analysis/workbench/runWrite";
 const Workspace = view(() => import("./Workspace"));
 const ActivityWorkspace = lazy(() => import("./activity/ActivityWorkspace"));
 
-type User = { username: string; desktop: boolean; rf_detr: boolean };
 const beta = import.meta.env.MODE === "beta";
 const logo = (
   <div
@@ -87,20 +84,18 @@ export default function App() {
     if (nextId !== undefined) return void run(() => load(chooseSource(sources, nextId)));
     navigation.returnToRun(source.sessionId, source.runId, source.id);
     setEditor(undefined);
-    setLock(false);
     setError("");
   }
-  const [user, setUser] = useState<User | null>();
+  const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
-  const [locked, setLock] = useState(false);
   const guide = useGuide();
   const prefs = usePreferences();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [appOptions, setAppOptions] = useState(enginePreferences);
-  const probe = useResource(!!user && ((signal) => api<DeviceInfo>("/device", { signal })), user);
+  const probe = useResource(connected && ((signal) => api<DeviceInfo>("/device", { signal })));
   const device = probe.error ? undefined : probe.data;
   const probeError = probe.error ? "Hardware check failed. CPU tracking is available." : "";
-  const disabled = locked || !!operation;
+  const disabled = !!operation;
   async function load(choice: Parameters<typeof openRecording>[0]) {
     const { signal } = reads;
     try {
@@ -124,13 +119,8 @@ export default function App() {
     }
   }
   const init = async () => {
-    const me = await api<User>("/me").catch(async (e) => {
-      const health = await api<{ desktop: boolean }>("/health");
-      if (health.desktop) throw e;
-      return null;
-    });
-    setUser(me);
-    if (!me) return;
+    await api("/health");
+    setConnected(true);
     const queue = await api<ActiveJob[]>("/jobs", { signal: reads.signal });
     if (!reads.signal.aborted) setJobs(queue);
   };
@@ -148,55 +138,19 @@ export default function App() {
     void run(init);
   }, []);
   const notice = error && <FeedbackBanner message={error} warning dismiss={() => setError("")} />;
-  if (!user)
+  if (!connected)
     return (
       <main className="lobby">
         {logo}
-        {user === undefined ? (
-          error ? (
-            <>
-              <p>Could not connect. Check that RC Track Studio is running.</p>
-              <button className="cta" onClick={() => run(init)}>
-                Reconnect
-              </button>
-            </>
-          ) : (
-            <LoaderCircle className="spin" />
-          )
-        ) : (
-          <form
-            className="pane"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const data = new FormData(e.currentTarget);
-              void run(async () => {
-                await api("/login", {
-                  method: "POST",
-                  body: Object.fromEntries(data),
-                });
-                await init();
-              });
-            }}
-          >
-            <h2>Sign in to your workspace</h2>
-            <input
-              name="username"
-              required
-              placeholder="Username"
-              autoComplete="username"
-            />
-            <input
-              type="password"
-              name="password"
-              required
-              placeholder="Password"
-              autoComplete="current-password"
-            />
-            <button className="cta" disabled={loading}>
-              Sign in
+        {error ? (
+          <>
+            <p>Could not connect. Check that RC Track Studio is running.</p>
+            <button className="cta" onClick={() => run(init)}>
+              Reconnect
             </button>
-            {notice}
-          </form>
+          </>
+        ) : (
+          <LoaderCircle className="spin" />
         )}
       </main>
     );
@@ -248,10 +202,10 @@ export default function App() {
               )}
             </span>
           )}
-          {(prefs.technical || !user.desktop) && (
+          {prefs.technical && (
             <span className="local-status">
               <i />
-              {user.desktop ? "On device" : user.username}
+              On device
             </span>
           )}
           <button
@@ -273,27 +227,6 @@ export default function App() {
             <Gear size={18} />
             <span>Settings</span>
           </button>
-          {!user.desktop && (
-            <button
-              className="icon-btn"
-              disabled={disabled}
-              aria-label="Sign out"
-              onClick={() =>
-                run(async () => {
-                  await api("/logout", { method: "POST" });
-                  drafts.clear();
-                  forgetLibraries();
-                  cancelRecovery();
-                  setEditor(undefined);
-                  navigation.reset();
-                  guide.stop();
-                  setUser(null);
-                })
-              }
-            >
-              <LogOut size={18} />
-            </button>
-          )}
         </div>
       </header>
       <main className="shell">
@@ -314,13 +247,11 @@ export default function App() {
                 leave={leaveEditor}
                 guide={guide}
                 settings={settings}
-                onLock={setLock}
                 external={loading}
                 settingsOpen={settingsOpen}
               />
             ) : (
               <ActivityWorkspace
-                desktop={user.desktop}
                 navigation={navigation}
                 jobs={jobs}
                 disabled={loading || settingsOpen || jobs.length > 0}

@@ -15,8 +15,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from fastapi import Request
-from run_fixture import RunClient
-from src.auth import UserManager
+from run_fixture import RunClient, act_as
 from src.web.api import create_api
 from src.web.measurements import analyse
 from src.web.schemas import Calibration
@@ -26,10 +25,8 @@ class StudioTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        manager = UserManager(str(self.root/'users.json'))
-        manager.register('alice', 'test-password-123')
-        manager.register('bobby', 'test-password-123')
-        self.client = RunClient(create_api(self.root, serve_frontend=False), self.root)
+        self.app = create_api(self.root, serve_frontend=False)
+        self.client = RunClient(self.app, self.root)
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
         self.login('alice')
@@ -46,21 +43,16 @@ class StudioTests(unittest.TestCase):
         self.id = self.client.import_run(response.json()['id'])
 
     def login(self,name):
-        self.assertEqual(self.client.post('/api/login',json={'username':name,'password':'test-password-123'}).status_code,200)
+        """Act as another library owner. The product has one, but services scope every read by owner."""
+        act_as(self.app, name)
 
-    def test_login_uses_the_registered_workspace_key(self):
-        self.client.post('/api/logout')
-        self.login(' ALICE ')
-        self.assertEqual(self.client.get('/api/me').json()['username'], 'alice')
-        self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/0').status_code, 200)
-
-    def test_auth_and_recording_isolation(self):
+    def test_recording_isolation_between_owners(self):
         self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/0').status_code,200)
         self.login('bobby')
         self.assertEqual(self.client.get('/api/videos').json(),[])
         self.assertEqual(self.client.get(f'/api/videos/{self.id}').status_code,404)
-        self.client.post('/api/logout')
-        self.assertEqual(self.client.get('/api/videos').status_code,401)
+        self.login('alice')
+        self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/0').status_code,200)
 
     def test_duplicate_recordings_report_separate_saved_results(self):
         other = self.client.post('/api/videos', files={'file': ('race.avi', self.payload, 'video/x-msvideo')})
@@ -148,7 +140,10 @@ class StudioTests(unittest.TestCase):
             start.assert_called_once()
 
     def test_invalid_inputs_and_cross_origin_are_rejected(self):
-        self.assertEqual(self.client.post('/api/logout',headers={'Origin':'https://example.com'}).status_code,403)
+        before = self.client.get('/api/activities').json()
+        self.assertEqual(self.client.post('/api/activities',json={'name':'Club','date':'2026-12-16'},
+                                          headers={'Origin':'https://example.com'}).status_code,403)
+        self.assertEqual(self.client.get('/api/activities').json(), before)
         self.assertEqual(self.client.get(f'/api/videos/{self.id}/frames/99').status_code,422)
         body={'frame':0,'cars':[{'id':1,'name':'Car','bbox':[-5,0,20,20]}]}
         self.assertEqual(self.client.post(f'/api/videos/{self.id}/track',json=body).status_code,422)
@@ -263,7 +258,8 @@ class StudioTests(unittest.TestCase):
         request = self.client.build_request('POST', url + '/calibration/auto',
                                             headers={'X-RC-Setup': self.client.links[self.id].setup_version()})
         scope = dict(type='http', method='POST', path=request.url.path, query_string=b'',
-                     headers=[(k.lower(), v) for k, v in request.headers.raw], scheme='http', http_version='1.1')
+                     headers=[(k.lower(), v) for k, v in request.headers.raw], scheme='http', http_version='1.1',
+                     client=('127.0.0.1', 5000))
         started = threading.Event()
         stopped = threading.Event()
         events = [{'type': 'http.request', 'body': b''}]

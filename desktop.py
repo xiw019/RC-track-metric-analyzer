@@ -1,4 +1,4 @@
-"""Isolated, single-user local launcher. No access to the regular account store."""
+"""Local launcher for the single-owner Studio."""
 from pathlib import Path
 import argparse
 import json
@@ -47,7 +47,7 @@ def make_server(*, port=PORT, preview=False):
     cv2.setNumThreads(4)
     if preview:
         os.environ["RC_STUDIO_DATA"] = str(ROOT / "local_data" / "preview")
-    app = create_api(desktop=True, serve_frontend=not preview)
+    app = create_api(serve_frontend=not preview)
     return uvicorn.Server(uvicorn.Config(
         app, host="127.0.0.1", port=port, proxy_headers=False, access_log=False,
         log_config=None, workers=1))

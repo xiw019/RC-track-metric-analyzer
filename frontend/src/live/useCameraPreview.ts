@@ -95,7 +95,6 @@ export function useCameraPreview(enabled: boolean, captureId?: string, previewId
   }, [enabled, captureId, previewId]);
   return {
     picture,
-    shown,
     ready: !!captureId && drawn === captureId,
     pause: () => {
       preview.current?.abort();

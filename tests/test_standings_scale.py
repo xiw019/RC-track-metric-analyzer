@@ -19,7 +19,7 @@ import timed_run
 class StandingsScaleTests(unittest.TestCase):
     def test_empty_catalogue_reports_missing_session(self):
         with tempfile.TemporaryDirectory() as root, patch.dict('os.environ', RC_STUDIO_DATA=root):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
             with TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)) as client:
                 response = client.get('/api/activities/' + 'a' * 24 + '/standings')
                 self.assertEqual(response.status_code, 404)
@@ -52,7 +52,7 @@ class StandingsScaleTests(unittest.TestCase):
         asset, car, video = seed(root)
         workspace, session, _, _ = seed_mixed(root)
         with patch.dict('os.environ', RC_STUDIO_DATA=str(root)):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         self.client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
         self.home = '/api/activities/' + session.id
         live, _ = self.read_board()

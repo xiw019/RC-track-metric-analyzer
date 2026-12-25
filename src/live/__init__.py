@@ -1,1 +1,1 @@
-"""Live phone camera: receive a stream, track it and time provisional laps."""
+"""Live camera: receive a stream, record it or time automatic practice."""

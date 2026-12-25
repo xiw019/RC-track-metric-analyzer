@@ -1,7 +1,7 @@
 """Control a local camera or a live phone stream through the desktop API."""
 from __future__ import annotations
 
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from datetime import datetime
 import json
 import logging
@@ -16,12 +16,11 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...core.bird import read_optional
 from ...live.continuous import Continuous
 from ...live.devices import cameras
 from ...live.receiver import HEIGHT, WIDTH, finish_recording
-from ...live.session import CAPTURE_CHANGED, TIMING_STOPPED, LiveSession, storage_full
-from ..schemas import Car, VehicleId, VehicleLabel
+from ...live.session import TIMING_STOPPED, LiveSession, storage_full
+from ..schemas import VehicleId, VehicleLabel
 from ..services import practice_archive, practice_identity
 from ..services.activity_catalogue import CatalogueUnavailable
 from ..services.activity_workspace import ActivityWorkspace
@@ -70,13 +69,6 @@ class LiveDecision(BaseModel):
     action: Literal['confirm', 'decline']
 
 
-class LiveCars(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    connection: int = Field(ge=1, strict=True)
-    frame: int = Field(ge=0, strict=True)
-    cars: list[Car] = Field(min_length=1, max_length=6)
-
-
 class VehicleName(BaseModel):
     model_config = ConfigDict(extra='forbid')
     vehicle: VehicleId | None = None
@@ -123,22 +115,12 @@ class LiveCamera:
             raise HTTPException(404, 'The live camera is off.')
         return session
 
-    def checked(self, capture_id, preview_id=None) -> LiveSession:
+    def checked(self, capture_id) -> LiveSession:
         session = self.current()
         try:
-            preview = session.require_capture(capture_id)
+            session.require_capture(capture_id)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
-        if preview_id is not None and preview_id != preview:
-            raise HTTPException(409, CAPTURE_CHANGED)
-        return session
-
-    def manual(self, capture_id) -> LiveSession:
-        session = self.checked(capture_id)
-        if session.practice:
-            raise HTTPException(409, 'Automatic timing selects cars.')
-        if capture_id != session.recording_id:
-            raise HTTPException(409, 'Start recording before selecting cars.')
         return session
 
     @contextmanager
@@ -149,12 +131,12 @@ class LiveCamera:
             yield
 
     @contextmanager
-    def command(self, capture_id, *, expected=None, preview_id=None):
+    def command(self, capture_id, *, expected=None):
         """Recheck a previously inspected session before applying a camera command."""
         with self.lock:
             if expected is not None and self.session is not expected:
                 raise HTTPException(409, 'The camera or map changed. Check the match again.')
-            session = self.checked(capture_id, preview_id)
+            session = self.checked(capture_id)
             try:
                 yield session
             except ValueError as exc:
@@ -194,6 +176,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
     capture_header = Header(None, alias='X-RC-Capture')
     camera = app.state.live = LiveCamera(queue)
     register_practice(app, current_user, store)
+    register_vehicles(app, current_user, store, camera)
     tracks = TrackLibrary(store)
 
     try:
@@ -237,11 +220,8 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         with camera.editing_identities('Close the live camera before changing the photo limit.'):
             return practice_archive.save(ActivityWorkspace(store, username).catalogue, body.limit, body.revision)
 
-    def initial_marks(username, activity, device, scope):
-        if not scope:
-            # A manual recording starts from the last marks drawn on this camera.
-            return None, read_optional(home(username) / LiveSession.marks_name(device)) or {}
-        if not device:
+    def saved_finish(username, activity, device, scope):
+        if not scope or not device:
             return None, {}
         # A Run reuses only a confirmed finish. Pinned revisions share it. Other Sessions keep their own.
         revision = activity.track_revision_id
@@ -271,11 +251,11 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
                 journal = PracticeStore(workspace, body.activity_id)
                 journal.prepare()
                 practice = Continuous(journal, body.automatic, camera=device.id if device else 'stream')
-            finish_scope, marks = initial_marks(username, activity, device, body.scope)
+            finish_scope, prior = saved_finish(username, activity, device, body.scope)
             if journal:
                 journal.begin_run(body.scope, body.name)
             try:
-                camera.session = LiveSession(home(username) / 'live', body.activity_id, marks, host=camera.host,
+                camera.session = LiveSession(home(username) / 'live', body.activity_id, prior, host=camera.host,
                                              device=device, practice=practice, preview=body.preview,
                                              finish_scope=finish_scope)
             except OSError as exc:
@@ -305,10 +285,9 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         return Response(data, media_type='image/jpeg', headers=headers)
 
     @app.post('/api/live/track', status_code=202)
-    def detect_track(reuse_finish: bool = True, preview_id: str | None = None,
-                     capture_id: str | None = capture_header, username=current_user):
-        with camera.command(capture_id, preview_id=preview_id) as session:
-            session.detect_track(reuse_finish=reuse_finish, capture_id=capture_id)
+    def detect_track(reuse_finish: bool = True, capture_id: str | None = capture_header, username=current_user):
+        with camera.command(capture_id) as session:
+            session.detect_track(reuse_finish=reuse_finish)
             return session.status()
 
     @app.get('/api/live/track/{key}')
@@ -352,19 +331,17 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
 
     @app.put('/api/live/marks')
     def marks(body: LiveMarks, track_id: str | None = None, begin: bool = False,
-              preview_id: str | None = None, capture_id: str | None = capture_header, username=current_user):
+              capture_id: str | None = capture_header, username=current_user):
         if any(not (0 <= x <= WIDTH and 0 <= y <= HEIGHT) for x, y in (*body.area, *body.finish)):
             raise HTTPException(422, 'Points must be inside the video.')
         if len(body.area) in (1, 2):
             raise HTTPException(422, 'The track area needs at least three points.')
         if len(body.finish) == 1 or (body.finish and math.dist(*body.finish) < 2):
             raise HTTPException(422, 'A finish line needs two endpoints.')
-        with camera.command(capture_id, preview_id=preview_id) as session:
-            saved = session.set_marks(body.area, body.finish, track_id=track_id, begin=begin, capture_id=capture_id)
+        with camera.command(capture_id) as session:
+            saved = session.set_marks(body.area, body.finish, track_id=track_id, begin=begin)
             remember_finish(username, session, saved)
-            if not session.run:
-                store.atomic_json(home(username) / session.marks_name(session.device), body.model_dump())
-        if session.run and track_id and begin:
+        if track_id and begin:
             try:
                 _, query = session.floor(track_id, active=True)
                 TrackRecognition(store, username, session.activity_id, track_id).remember(query)
@@ -384,30 +361,6 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         with camera.command(capture_id) as session:
             session.choose(token)
             return {'accepted': True}
-
-    @app.get('/api/live/find')
-    def find(connection: int, frame: int, capture_id: str | None = capture_header, username=current_user):
-        session = camera.manual(capture_id)
-        try:
-            return session.find_cars(connection, frame)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-
-    @app.post('/api/live/cars')
-    def cars(body: LiveCars, capture_id: str | None = capture_header, username=current_user):
-        session = camera.manual(capture_id)
-        if len({car.id for car in body.cars}) != len(body.cars):
-            raise HTTPException(422, 'Car IDs must be unique.')
-        for car in body.cars:
-            x, y, w, h = car.bbox
-            if w < 4 or h < 4 or x < 0 or y < 0 or x + w > WIDTH or y + h > HEIGHT:
-                raise HTTPException(422, 'Each selection box must fit inside the picture.')
-        try:
-            session.select_cars(body.connection, body.frame, [car.model_dump() for car in body.cars])
-        except (ValueError, cv2.error) as exc:
-            detail = str(exc) if isinstance(exc, ValueError) else 'Cannot track this selection. Try another picture.'
-            raise HTTPException(422, detail) from exc
-        return session.status()
 
     def stop_capture(session):
         try:
@@ -489,8 +442,8 @@ def register_practice(app: FastAPI, current_user, store: RecordingStore):
         return practice_identity.recent_laps(workspace.catalogue, key, before, limit)
 
 
-def register_vehicles(app: FastAPI, current_user, store: RecordingStore, camera: LiveCamera | None):
-    """Offer the owner's directory even when device access is unavailable."""
+def register_vehicles(app: FastAPI, current_user, store: RecordingStore, camera: LiveCamera):
+    """The owner's vehicle directory. Edits wait while the camera is timing."""
     def library(key, username):
         return VehicleLibrary(ActivityWorkspace(store, username), key)
 
@@ -504,14 +457,11 @@ def register_vehicles(app: FastAPI, current_user, store: RecordingStore, camera:
 
     @app.post('/api/practice/{key}/identities')
     def name_vehicle(key: str, body: VehicleName, username=current_user):
-        with camera.editing_identities() if camera else nullcontext():
+        with camera.editing_identities():
             vehicles = library(key, username)
             options = body.model_dump(exclude={'vehicle', 'name', 'previous'}, exclude_unset=True)
             vehicles.save_name(body.vehicle, body.name, body.previous, **options)
         return vehicles.read()
-
-    if camera is None:
-        return
 
     @app.get('/api/practice/{key}/photos/{stint}')
     def photo(key: str, stint: str, username=current_user):

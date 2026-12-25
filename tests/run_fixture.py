@@ -5,8 +5,18 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from src.web.api import local_owner
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.recording_store import RecordingStore
+
+
+# The local-only API accepts requests from this computer alone.
+LOCAL = dict(base_url='http://127.0.0.1', client=('127.0.0.1', 5000))
+
+
+def act_as(app, owner):
+    """Requests carry one fixed owner. Services key every library by owner, so isolation tests swap it."""
+    app.dependency_overrides[local_owner] = lambda: owner
 
 
 def stub_link(store, owner, frames=100):
@@ -25,7 +35,7 @@ class RunClient(TestClient):
     """
 
     def __init__(self, app, root, **kwargs):
-        super().__init__(app, **kwargs)
+        super().__init__(app, **{**LOCAL, **kwargs})
         self.store = RecordingStore(root)
         self.links = {}
 
@@ -36,7 +46,7 @@ class RunClient(TestClient):
         session = self.post('/api/activities/import', json=dict(
             name='Practice', date='2026-12-17', asset_id=asset)).raise_for_status().json()
         link = session['runs'][0]['sources'][0]['id']
-        owner = self.get('/api/me').raise_for_status().json()['username']
+        owner = self.app.dependency_overrides.get(local_owner, local_owner)()
         self.links[link] = self.store.recording(owner, link)
         return link
 
