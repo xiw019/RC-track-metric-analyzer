@@ -73,9 +73,12 @@ GROUPS = {
     "grid": "drivable grid_detection lens_calibration seam_detection tile_fit track_alignment track_limits",
     "metrics": "bird chrono frame_reader g_meter session_laps",
     "api": "accounts studio_api activity activity_api track_library registration analysis_contract race_domain "
-           "web_services track_publication export_session",
+           "web_services track_publication export_session api_contract run_golden",
     "windows": "ai_install payload release windows_upgrade",
 }
+
+# Behaviour-level checks that must survive storage and API rewrites.
+SAFETY_NET = (("src/web/", "src/live/", "src/domain/"), ("api_contract", "run_golden"))
 
 # Patterns match repository paths, including nested directories. Union every matching rule.
 ACTIVITY = "activity activity_api track_library"
@@ -157,6 +160,8 @@ RULES = (
     ("tests/run_fixture.py", "studio_api session_laps video_frames analysis_contract track_library "
      "track_publication review_boundaries web_services"),
     ("export_session.py", "export_session analysis_contract"),
+    ("tests/api_contract.txt", "api_contract"),
+    ("tests/golden_oval.json", "run_golden"),
     ("apps/windows/* apps/macos/* apps/common.py apps/set_version.py VERSION tests/*.cs", GROUPS["windows"]),
 )
 
@@ -172,10 +177,16 @@ def incremental(paths: set[str], root: Path) -> Plan:
             path.startswith("frontend/tests/") and not path.endswith(".test.mjs")
         ):
             web = build = browser = True
+            if path in BROWSER_FIXTURES:
+                # The golden results reuse these seeds.
+                modules.add("run_golden")
         elif path in ("frontend/package.json", "frontend/package-lock.json"):
             full = browser = True
         elif path.startswith("frontend/"):
             web = build = True
+            if path.startswith("frontend/src/"):
+                # Client paths must exist in the HTTP contract.
+                modules.add("api_contract")
         elif path == "docs/Practice.md" or path.startswith("apps/guide/"):
             web = True
             modules.add("release")
@@ -188,6 +199,8 @@ def incremental(paths: set[str], root: Path) -> Plan:
             else:
                 full = True
         else:
+            if path.startswith(SAFETY_NET[0]):
+                modules.update(SAFETY_NET[1])
             matches = [tests for patterns, tests in RULES
                        if any(fnmatchcase(path, pattern) for pattern in patterns.split())]
             if not matches:

@@ -89,7 +89,8 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.select("README.MD"), QUICK)
         ui = self.select("frontend/src/Studio.tsx")
         self.assertTrue(ui.web and ui.build)
-        self.assertFalse(ui.all_python or ui.modules or ui.browser)
+        self.assertEqual(ui.modules, ("api_contract",))
+        self.assertFalse(ui.all_python or ui.browser)
         guide = self.select("apps/guide/steps.txt", "docs/Practice.md")
         self.assertIn("release", guide.modules)
         self.assertTrue(guide.web)
@@ -98,7 +99,8 @@ class PlanTests(unittest.TestCase):
         plan = self.select("frontend/src/Workspace.tsx", "src/domain/activity.py",
                            "src/web/services/activity_workspace.py", "tests/test_mot.py")
         self.assertTrue(plan.web and plan.build)
-        self.assertEqual(plan.modules, ("activity", "activity_api", "mot", "track_library"))
+        self.assertEqual(plan.modules, ("activity", "activity_api", "api_contract", "mot", "run_golden",
+                                        "track_library"))
         self.assertFalse(plan.all_python)
         merged = self.select("src/web/services/tracking_jobs.py", "src/web/routes/recordings.py")
         self.assertEqual([s for s in merged.modules if s.startswith("studio_api")], ["studio_api"])
@@ -156,6 +158,12 @@ class PlanTests(unittest.TestCase):
             ("src/web/routes/results.py", "report_reopen"),
             ("apps/windows/Upgrade.cs", "windows_upgrade"),
             ("export_session.py", "export_session"),
+            ("src/web/routes/exports.py", "api_contract"),
+            ("src/web/services/result_service.py", "run_golden"),
+            ("src/live/practice.py", "run_golden"),
+            ("src/domain/crossing.py", "run_golden"),
+            ("tests/api_contract.txt", "api_contract"),
+            ("tests/golden_oval.json", "run_golden"),
         ]:
             self.assertIn(name, self.select(path).modules)
         for group in GROUPS.values():
@@ -171,6 +179,7 @@ class PlanTests(unittest.TestCase):
         for path in ("frontend/tests/runDesk.mjs", "tests/activity_browser_fixture.py", "tests/dashboard_browser_fixture.py"):
             plan = self.select(path)
             self.assertTrue(plan.build and plan.web and plan.browser)
+        self.assertEqual(self.select("tests/browser_fixture.py").modules, ("run_golden",))
 
     def test_release_builds_once_and_runs_all_exercises(self):
         with patch.object(dev, "dependencies"), patch.object(dev, "run") as run, \
