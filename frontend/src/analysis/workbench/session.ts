@@ -87,7 +87,6 @@ export function recordingSession(v: Video, r: Result | null, version?: string, o
         est: !!l.estimated,
         sec: trace?.sectors,
         time: trace?.time,
-        speed: trace?.speed,
       };
     });
     return {

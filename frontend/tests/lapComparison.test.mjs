@@ -303,6 +303,13 @@ test("Predictions and missing frames never acquire measured telemetry", () => {
   for (const x of [50, 100])
     for (const k of [4, 5, 6, 7]) assert.equal(ui.channelAt(0, x, k), null);
 });
+test("The readout, the traces and the video label share the measured speed of one frame", () => {
+  const { ui } = desk(recordingSession(video, fixture()));
+  // Resampling over distance smooths the lap trace, so it differs from the frame.
+  const sample = ui.currentSample(0, ui.loc(0, 0));
+  sample.speed = 21.7;
+  assert.equal(ui.channelAt(0, 0, 4), ui.speed(sample.speed));
+});
 test("A reversed time axis leaves all cars in the workspace", () => {
   const data = fixture();
   data.chrono.cars[7].laps[1].time[10] = 0;

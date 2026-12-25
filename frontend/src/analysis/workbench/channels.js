@@ -1,17 +1,16 @@
-import { interpolate } from "./alignment.ts";
 import { clamp, sec } from "./measurements.js";
 import { num, sg } from "../../format.ts";
 
 export function createChannels(desk) {
   const { state } = desk;
-  const sampleChannel = { 5: "accel", 6: "g_long", 7: "g_lat" };
+  const sampleChannel = { 4: "speed", 5: "accel", 6: "g_long", 7: "g_lat" };
   function channelAt(i, x, k) {
     if (k === 0) return desk.elapsed(i, x) - desk.elapsed(1, x);
     const sample = desk.currentSample(state.selection[i].car, desk.loc(i, x));
     if (!sample) return null;
-    return k === 4
-      ? desk.speed(interpolate(desk.selectedLap(i).speed, x))
-      : (sample[sampleChannel[k]] ?? null);
+    // The video label shows the same sample, so one instant has one speed.
+    const value = sample[sampleChannel[k]] ?? null;
+    return k === 4 ? desk.speed(value) : value;
   }
   function chart(id, keys) {
     let el = desk.$(id),
