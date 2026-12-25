@@ -32,7 +32,7 @@ class ProjectionCoverageTests(unittest.TestCase):
                                reference=2, finish=[[100, 0], [100, 100]], finish_reference=10)
 
     def align(self, cal):
-        def register(path, reference, anchors, *, frame_range, finish_frame):
+        def register(path, reference, anchors, *, frame_range, finish_frame, progress):
             transforms = np.tile(np.eye(3), (12, 1, 1))
             ok = np.zeros(12, bool)
             ok[reference] = True

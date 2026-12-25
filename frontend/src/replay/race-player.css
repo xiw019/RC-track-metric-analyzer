@@ -73,6 +73,7 @@
     0 5px 20px #0009;
 }
 .race-player .rp-message,
+.race-player .rp-preparing,
 .race-player .rp-frame {
   position: absolute;
   display: flex;
@@ -95,6 +96,14 @@
   font-size: 13px;
   padding: 9px 15px;
   white-space: nowrap;
+}
+.race-player .rp-preparing {
+  z-index: 2;
+  top: auto;
+  bottom: 15px;
+  left: 15px;
+  font-size: 12px;
+  padding: 7px 10px;
 }
 .race-player .rp-frame {
   left: 15px;

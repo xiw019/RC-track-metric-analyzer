@@ -229,7 +229,7 @@ class TrackingJobs:
             job.message = message
             job.progress = progress
 
-    def tracking_guard(self, recording: Recording, frame_range, *, boundary: _Boundary):
+    def tracking_guard(self, recording: Recording, frame_range, *, boundary: _Boundary, progress=None):
         cal = boundary.calibration
         if cal is None:
             return None
@@ -242,6 +242,7 @@ class TrackingJobs:
                 matrix_for(cal),
                 frame_range=frame_range,
                 inputs=boundary.inputs,
+                progress=progress,
             )
         return drive_guard(plane, cal.drive_mask)
 
@@ -318,7 +319,20 @@ class TrackingJobs:
         background = median_background(images)
         first = images[0]
         del images
-        allowed = self.tracking_guard(recording, (first_index, last), boundary=job.boundary)
+
+        # Track limits need every frame registered before the first car moves.
+        started = 0.25 if job.boundary.calibration else 0.1
+
+        def aligning(fraction):
+            if job.cancel.is_set():
+                raise InterruptedError
+            self._progress(job, 'Matching each frame to the track map', 0.1 + (started - 0.1) * fraction)
+
+        try:
+            allowed = self.tracking_guard(recording, (first_index, last), boundary=job.boundary, progress=aligning)
+        except InterruptedError:
+            self._finish(job, 'cancelled', 'Tracking cancelled')
+            return
         boxes = [car.bbox for car in request.cars]
         if allowed and any(not allowed((x + w / 2, y + h / 2), request.frame) for x, y, w, h in boxes):
             raise ValueError(
@@ -361,7 +375,7 @@ class TrackingJobs:
                 tracker.advance(result, index, first_index, image, **kwargs)
                 self._progress(
                     job, f'Tracking {elapsed + 1} / {count} frames · F{index}',
-                    0.1 + (offset - 0.1) * elapsed / (count - 1),
+                    started + (offset - started) * elapsed / (count - 1),
                 )
         if job.cancel.is_set():
             self._finish(job, 'cancelled', 'Tracking cancelled')

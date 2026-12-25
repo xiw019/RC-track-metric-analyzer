@@ -7,6 +7,7 @@ type Props = {
   ready: boolean;
   failed: boolean;
   count?: number;
+  limited: boolean;
 };
 
 export default function CalibrationStatus({
@@ -15,6 +16,7 @@ export default function CalibrationStatus({
   ready,
   failed,
   count,
+  limited,
 }: Props) {
   const automatic = searching || !!count || !calibrated;
   function message() {
@@ -36,7 +38,11 @@ export default function CalibrationStatus({
     <div role="status" aria-atomic="true">
       <FlowHead
         title={automatic ? "RCP Tile Detection" : "Track calibration"}
-        sub={message()}
+        sub={<>
+          {message()}
+          {ready && !searching && !failed && limited &&
+            <span> The outline must cover every lane. Change it in Track limits.</span>}
+        </>}
       >
         {!failed && (
           <Milestones

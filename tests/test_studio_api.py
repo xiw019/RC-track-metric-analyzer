@@ -543,6 +543,11 @@ class StudioTests(unittest.TestCase):
                 for n, dimension in enumerate(('width', 'height')):
                     pixel = (point[n] - view['maskOrigin'][n]) * view['ppm']
                     self.assertTrue(0 <= pixel < view[dimension])
+            # A driver can only extend the outline over floor that the editor shows.
+            low = np.asarray(view['maskOrigin'])
+            high = low + np.divide([view['width'], view['height']], view['ppm'])
+            self.assertTrue((low <= np.min(first.outer, axis=0) - 1).all())
+            self.assertTrue((high >= np.max(first.outer, axis=0) + 1).all())
             self.assertEqual(self.client.get(url).json()['calibration']['drive_mask'], manual)
             self.assertEqual(self.client.put(auto, json=cal).json()['drive_mask'], manual)
             removed = self.client.put(url+'/calibration', json=dict(cal, drive_mask=None)).json()
@@ -1017,6 +1022,36 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(samples[5]['state'],'corrected')
         self.assertIsNone(samples[5]['speed'])
         self.assertEqual(corrected['start_frame'],2)
+
+    def test_frame_registration_reports_progress_and_stops_on_cancel(self):
+        url = f'/api/videos/{self.id}'
+        ring = [[0, 0], [1, 0], [1, .8], [0, .8]]
+        cal = dict(points=[[0, 0], [100, 0], [100, 80], [0, 80]], width=1, height=.8,
+                   drive_mask=dict(outer=ring, holes=[]))
+        self.client.put(url + '/calibration', json=cal).raise_for_status()
+        halfway, release = threading.Event(), threading.Event()
+
+        def register(path, reference, anchors, *, progress, **options):
+            progress(.5)
+            halfway.set()
+            self.assertTrue(release.wait(5))
+            progress(.75)
+            self.fail('Registration continued after the job was cancelled')
+
+        body = dict(frame=0, cars=[dict(id=1, name='Car', bbox=[20, 40, 20, 15])])
+        with patch('src.core.bird.align_frames', side_effect=register):
+            job = self.client.post(url + '/track', json=body).raise_for_status()
+            job_url = '/api/jobs/' + job.json()['id']
+            try:
+                self.assertTrue(halfway.wait(5))
+                running = self.client.get(job_url).json()
+                self.assertEqual(running['message'], 'Matching each frame to the track map')
+                self.assertAlmostEqual(running['progress'], .175)
+                self.client.post(job_url + '/cancel').raise_for_status()
+            finally:
+                release.set()
+            self.assertEqual(self.wait_for_job(job)['status'], 'cancelled')
+        self.assertEqual(self.client.get(url + '/results').status_code, 404)
 
     def test_cancel_does_not_publish_partial_results(self):
         started, release = threading.Event(), threading.Event()

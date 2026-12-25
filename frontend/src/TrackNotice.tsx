@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, Check, LoaderCircle, X } from "lucide-react";
 
 /** Whether Studio has a measured track for one recording or one Live view. */
-export type TrackState = "recognizing" | "recognized" | "missing";
+export type TrackState = "recognizing" | "recognized" | "missing" | "partial";
 
 type Props = {
   state: TrackState;
@@ -14,12 +14,14 @@ type Props = {
   retry?: () => void;
   /** Opens the recognized track for checking. */
   review?: () => void;
+  /** Opens the track limits when they leave out part of the track. */
+  extend?: () => void;
 };
 
 const dismissed = new Set<string>();
 
 /** The one place that tells a driver whether the track was recognized. */
-export default function TrackNotice({ state, source, setUp, retry, review }: Props) {
+export default function TrackNotice({ state, source, setUp, retry, review, extend }: Props) {
   const [, update] = useState(0);
   if (state === "recognizing")
     return (
@@ -37,24 +39,28 @@ export default function TrackNotice({ state, source, setUp, retry, review }: Pro
         {retry && <button type="button" onClick={retry}>Detect again</button>}
       </p>
     );
-  if (dismissed.has(source)) return null;
+  const partial = state === "partial";
+  const notice = state + "/" + source;
+  if (dismissed.has(notice)) return null;
   return (
     <section className="banner warn trackNotice" role="alert">
       <AlertTriangle size={22} />
       <div>
-        <strong>Track not recognized</strong>
+        <strong>{partial ? "Part of the track is not covered" : "Track not recognized"}</strong>
         <p>
-          Lap times and lap counts still work. The overhead map, speed,
-          distance, acceleration and G-force need a track.
+          {partial
+            ? "Cars were lost where they crossed the track limits. Position, speed and distance are missing there, and laps can be missed. Drag the outline over the missing lanes, save it, then choose Track again."
+            : "Lap times and lap counts still work. The overhead map, speed, distance, acceleration and G-force need a track."}
         </p>
       </div>
       {setUp && <button type="button" className="cta" onClick={setUp}>Set up track manually</button>}
+      {extend && <button type="button" className="cta" onClick={extend}>Extend track limits</button>}
       {retry && <button type="button" onClick={retry}>Try again</button>}
       <button
         type="button"
         aria-label="Dismiss"
         onClick={() => {
-          dismissed.add(source);
+          dismissed.add(notice);
           update((n) => n + 1);
         }}
       >

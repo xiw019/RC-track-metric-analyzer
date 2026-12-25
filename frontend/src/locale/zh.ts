@@ -129,6 +129,12 @@ export const zh: Readonly<Record<string, string>> = {
   "Lap times and lap counts still work. The overhead map, speed, distance, acceleration and G-force need a track.":
     "圈速和圈数仍可正常使用。俯视赛道图、速度、距离、加速度和 G 值需要先设置赛道。",
   "Set up track manually": "手动设置赛道",
+  "Part of the track is not covered": "赛道边界未覆盖全部赛道",
+  "Cars were lost where they crossed the track limits. Position, speed and distance are missing there, and laps can be missed. Drag the outline over the missing lanes, save it, then choose Track again.":
+    "车辆在越过赛道边界处丢失。该区域缺少位置、速度和距离数据，也可能漏计圈数。请拖动轮廓覆盖缺少的车道并保存，然后点击「重新追踪」。",
+  "Extend track limits": "扩大赛道边界",
+  "The outline must cover every lane. Change it in Track limits.":
+    "轮廓必须覆盖所有车道，可在「赛道边界」中修改。",
   "Track lost or changed. Timing stopped.": "赛道丢失或已变化，计时已停止。",
   "Grid found. Mark the track area in the camera picture.": "已识别网格，请在相机画面上标记赛道范围。",
   "Check the outline and mark the finish line in the camera picture.": "请检查赛道轮廓，并在相机画面上标记终点线。",
@@ -333,6 +339,7 @@ export const zh: Readonly<Record<string, string>> = {
   "Restored your setup from this session.": "已恢复本次的设置。",
   "Tracking complete.": "追踪完成。",
   "Canceled. Previous results were kept.": "已取消，原结果保留。",
+  "Canceled. No results were saved.": "已取消，未保存任何结果。",
   "Moving the start clears the current car boxes. Select cars again on the new start frame? Saved results will stay intact.":
     "移动起点会清除当前选框。要从新起点重新选车吗？已保存的成绩不受影响。",
   "Back on the first calibration frame. Mark the remaining points here.":
@@ -652,6 +659,7 @@ export const zh: Readonly<Record<string, string>> = {
   Frame: "帧",
   "Calibration reference frame": "校准参考帧",
   "Loading frame…": "正在载入帧…",
+  "Preparing video…": "正在准备视频…",
   "Select point": "选择点位",
   "Move point": "移动点位",
   "Mark seam intersections": "标记接缝交点",
@@ -790,6 +798,8 @@ export const zh: Readonly<Record<string, string>> = {
   "When a car goes behind a barrier or bridge":
     "车辆经过围栏或桥下时尝试找回。",
   "The car finder is not installed in this copy": "此版本未安装车辆检测器。",
+  "The car finder is not installed. Click each car in the picture to pick it.":
+    "未安装车辆检测器。请在画面中逐一点选车辆。",
   "Follow each gap forward and backward. Takes longer.":
     "从前后两个方向补跟，耗时稍长。",
   "Learns how your cars look in this clip. Takes longer.":

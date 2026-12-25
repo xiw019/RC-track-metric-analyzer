@@ -121,7 +121,7 @@ export function CarPicker({
   restore?: () => void;
   repair?: ReactNode;
 }) {
-  const { available, found, finding, pending, findCars } = picker;
+  const { available, found, finding, pending, findCars, missing } = picker;
   function thumbnail(bbox: Car["bbox"], at: number) {
     return (
       <svg viewBox={cropForCar(bbox, video.width, video.height)} aria-hidden="true">
@@ -150,6 +150,7 @@ export function CarPicker({
               <ScanSearch size={15} /> {found ? "Look again" : "Find cars"}
             </button>
           )}
+          {missing && <p>The car finder is not installed. Click each car in the picture to pick it.</p>}
         </div>
       )}
       <div className="cp-cards" role="group" aria-label="Cars" aria-busy={pending}>
