@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 import numpy as np
 
 from browser_fixture import measured_run, seed
-from src.auth import UserManager
+from run_fixture import LOCAL, act_as
 from src.core.bird import TrackPlane
 from src.web.api import create_api
 from src.web.services.activity_workspace import ActivityWorkspace
@@ -38,7 +38,7 @@ class OfflineReportTests(unittest.TestCase):
 
     def desktop(self):
         with patch.dict('os.environ', RC_STUDIO_DATA=str(self.root)):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         return self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
 
     def online(self):
@@ -237,12 +237,11 @@ class OfflineReportTests(unittest.TestCase):
         self.store.atomic_json(path, tracks)
         self.offline(409)
 
-    def test_report_requires_the_authenticated_owner(self):
+    def test_report_belongs_to_its_owner(self):
         self.online()
         self.video.unlink()
-        credentials = dict(username='visitor', password='test-password-123')
-        UserManager(str(self.root / 'users.json')).register(**credentials)
-        with TestClient(create_api(self.root, serve_frontend=False)) as guest:
-            self.assertEqual(guest.get(self.url).status_code, 401)
-            self.assertEqual(guest.post('/api/login', json=credentials).status_code, 200)
+        app = create_api(self.root, serve_frontend=False)
+        with TestClient(app, **LOCAL) as guest:
+            self.assertEqual(guest.get(self.url).status_code, 200)
+            act_as(app, 'visitor')
             self.assertEqual(guest.get(self.url).status_code, 404)

@@ -26,7 +26,7 @@ class ReportExportTests(unittest.TestCase):
         self.url = '/api/videos/' + link.id
         self.saved = f'/api/activities/{session.id}/runs/{run.id}/sources/{link.id}/report'
         with patch.dict(os.environ, RC_STUDIO_DATA=str(root)):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         self.client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
         owner = {'X-RC-Session': session.id, 'X-RC-Run': run.id, 'X-RC-Source': link.id}
         report = self.client.get(self.url + '/results', headers=owner).raise_for_status()

@@ -43,9 +43,6 @@ POST /api/live/start body:application/json:LiveStart
 POST /api/live/stop header:X-RC-Capture?:null|string body:application/json:LiveStop
 POST /api/live/track header:X-RC-Capture?:null|string query:reuse_finish?:boolean
 GET /api/live/track/{key} path:key:string
-POST /api/login body:application/json:Credentials
-POST /api/logout
-GET /api/me
 GET /api/practice/{key}/identities path:key:string
 PATCH /api/practice/{key}/identities path:key:string body:application/json:StintBatch
 POST /api/practice/{key}/identities path:key:string body:application/json:VehicleName
@@ -105,7 +102,6 @@ MODEL Body_upload_api_videos_post file:string
 MODEL Calibration drive_mask?:DriveMask|null finish?:any[][] finish_reference?:integer height:number limits_checked?:boolean points:any[][] reference?:integer tile_points?:any[][]|null use_grid?:boolean width:number
 MODEL Car bbox:any[] id:integer name:string
 MODEL CarName name:string
-MODEL Credentials password:string username:string
 MODEL DigitalTrack id:string layouts?:TrackLayout[] name:string
 MODEL DriveMask holes?:any[][][] outer?:any[][]
 MODEL EventUpdate name:string version:integer

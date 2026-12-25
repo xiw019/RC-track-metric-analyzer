@@ -26,7 +26,7 @@ class CameraTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         with patch.dict('os.environ', {'RC_STUDIO_DATA': temp.name}):
-            self.app = create_api(desktop=True, serve_frontend=False)
+            self.app = create_api(serve_frontend=False)
         self.client = self.enterContext(TestClient(
             self.app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
         self.camera = CameraDevice('Desk camera', '@device_one')
@@ -169,7 +169,7 @@ class CameraTests(unittest.TestCase):
         (dist / 'assets').mkdir(parents=True)
         (dist / 'index.html').write_text('Studio')
         with patch.dict('os.environ', {'RC_STUDIO_DATA': str(self.root)}):
-            app = create_api(desktop=True, frontend_dir=dist)
+            app = create_api(frontend_dir=dist)
         with TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)) as client:
             for url in ('/', '/?build=0.4.14.0'):
                 document = client.get(url)

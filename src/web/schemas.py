@@ -14,10 +14,6 @@ VehicleId = Annotated[str, Field(pattern='^[a-f0-9]{24}$')]
 VehicleLabel = Annotated[str, Field(min_length=1, max_length=60, pattern=r'^[^\x00-\x1f\x7f]+$')]
 
 
-class Credentials(BaseModel):
-    username: str = Field(min_length=1, max_length=20)
-    password: str = Field(min_length=1, max_length=256)
-
 class CarName(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, allow_inf_nan=False)
     name: str = Field(min_length=1, max_length=40, pattern=r'^[^\x00-\x1f\x7f]+$')

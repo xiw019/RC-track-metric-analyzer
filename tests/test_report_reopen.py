@@ -40,7 +40,7 @@ class ReportReopenTests(unittest.TestCase):
         self.headers = {'X-RC-Session': self.session.id, 'X-RC-Run': run.id, 'X-RC-Source': link.id}
         with patch.dict(os.environ, RC_STUDIO_DATA=str(root)), \
                 patch('src.web.api.RecordingStore', return_value=self.store):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         self.client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
 
     def read(self, url):

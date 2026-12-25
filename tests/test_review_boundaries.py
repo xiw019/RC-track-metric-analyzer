@@ -41,7 +41,7 @@ class ReviewTests(unittest.TestCase):
         root = self.root / 'admission'
         measured_run(root, *seed(root))
         with patch.dict('os.environ', {'RC_STUDIO_DATA': str(root)}):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         app.state.live.host = '127.0.0.1'
         client = self.enterContext(TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
         session = client.get('/api/activities').json()[0]

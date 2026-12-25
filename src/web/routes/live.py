@@ -1,7 +1,7 @@
 """Control a local camera or a live phone stream through the desktop API."""
 from __future__ import annotations
 
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from datetime import datetime
 import json
 import logging
@@ -176,6 +176,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
     capture_header = Header(None, alias='X-RC-Capture')
     camera = app.state.live = LiveCamera(queue)
     register_practice(app, current_user, store)
+    register_vehicles(app, current_user, store, camera)
     tracks = TrackLibrary(store)
 
     try:
@@ -441,8 +442,8 @@ def register_practice(app: FastAPI, current_user, store: RecordingStore):
         return practice_identity.recent_laps(workspace.catalogue, key, before, limit)
 
 
-def register_vehicles(app: FastAPI, current_user, store: RecordingStore, camera: LiveCamera | None):
-    """Offer the owner's directory even when device access is unavailable."""
+def register_vehicles(app: FastAPI, current_user, store: RecordingStore, camera: LiveCamera):
+    """The owner's vehicle directory. Edits wait while the camera is timing."""
     def library(key, username):
         return VehicleLibrary(ActivityWorkspace(store, username), key)
 
@@ -456,14 +457,11 @@ def register_vehicles(app: FastAPI, current_user, store: RecordingStore, camera:
 
     @app.post('/api/practice/{key}/identities')
     def name_vehicle(key: str, body: VehicleName, username=current_user):
-        with camera.editing_identities() if camera else nullcontext():
+        with camera.editing_identities():
             vehicles = library(key, username)
             options = body.model_dump(exclude={'vehicle', 'name', 'previous'}, exclude_unset=True)
             vehicles.save_name(body.vehicle, body.name, body.previous, **options)
         return vehicles.read()
-
-    if camera is None:
-        return
 
     @app.get('/api/practice/{key}/photos/{stint}')
     def photo(key: str, stint: str, username=current_user):

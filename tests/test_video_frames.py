@@ -83,7 +83,7 @@ class VideoFrameTests(unittest.TestCase):
 
     def test_existing_recording_uses_the_last_visible_frame_for_tracking(self):
         with patch.dict(os.environ, RC_STUDIO_DATA=str(self.root)):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         client = self.enterContext(RunClient(app, self.root, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)))
         url = '/api/videos/' + client.import_run()
         self.assertEqual(client.get(url + '/frames/59').status_code, 200)
@@ -147,7 +147,7 @@ class VideoFrameTests(unittest.TestCase):
 
     def test_truncated_upload_cannot_publish_a_partial_conversion(self):
         with patch.dict(os.environ, RC_STUDIO_DATA=str(self.root)):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         with TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000)) as client:
             damaged = self.trimmed[:len(self.trimmed) * 3 // 4]
             response = client.post('/api/videos', files={'file': ('cut.mp4', damaged, 'video/mp4')})

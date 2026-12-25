@@ -41,7 +41,7 @@ class MixedRunTests(unittest.TestCase):
 
     def desktop(self):
         with patch.dict('os.environ', RC_STUDIO_DATA=str(self.root)):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         return TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000))
 
     def live_laps(self, client):

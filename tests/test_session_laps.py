@@ -10,9 +10,8 @@ from unittest.mock import patch
 
 import cv2
 import numpy as np
-from run_fixture import RunClient
+from run_fixture import RunClient, act_as
 
-from src.auth import UserManager
 from src.core.lap_detector import LapDetector
 from src.web.api import create_api
 from src.web.measurements import analyse, matrix_for
@@ -57,7 +56,6 @@ class TimingTests(unittest.TestCase):
     def test_overhead_line_updates_both_cars_without_retracking_or_realigning(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            UserManager(str(root/'users.json')).register('driver', 'test-password-123')
             user = root/'users'/'driver'
             (user/'videos').mkdir(parents=True)
             video = user/'videos'/'test.avi'
@@ -66,7 +64,7 @@ class TimingTests(unittest.TestCase):
                 writer.write(np.full((80,100,3), 80, np.uint8))
             writer.release()
             with RunClient(create_api(root, serve_frontend=False), root) as client:
-                client.post('/api/login', json=dict(username='driver', password='test-password-123'))
+                act_as(client.app, 'driver')
                 video_id = client.import_run()
                 url = f'/api/videos/{video_id}'
                 endpoint = url + '/calibration/finish'
@@ -109,13 +107,12 @@ class TimingTests(unittest.TestCase):
     def test_fixed_camera_line_survives_reload_without_making_up_a_scale(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            UserManager(str(root/'users.json')).register('driver', 'test-password-123')
             user = root/'users'/'driver'
             (user/'videos').mkdir(parents=True)
             (user/'videos'/'test.mp4').touch()
             meta = dict(width=100, height=80, fps=30, frames=85)
             with RunClient(create_api(root, serve_frontend=False), root) as client, patch('src.web.services.media.video_metadata', return_value=meta):
-                client.post('/api/login', json=dict(username='driver', password='test-password-123'))
+                act_as(client.app, 'driver')
                 video_id = client.import_run()
                 url = f'/api/videos/{video_id}'
                 studio = user/'studio'/video_id
@@ -291,12 +288,11 @@ class TimingTests(unittest.TestCase):
     def test_csv_assigns_shared_crossing_to_next_lap_and_omits_partial_laps(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            UserManager(str(root/'users.json')).register('driver', 'test-password-123')
             user = root/'users'/'driver'
             (user/'videos').mkdir(parents=True)
             (user/'videos'/'test.mp4').touch()
             with RunClient(create_api(root, serve_frontend=False), root) as client:
-                client.post('/api/login', json=dict(username='driver',password='test-password-123'))
+                act_as(client.app, 'driver')
                 with patch('src.web.services.media.video_metadata', return_value={'frames': 85}):
                     video_id = client.import_run()
                 studio = user/'studio'/video_id

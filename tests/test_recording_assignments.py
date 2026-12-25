@@ -11,7 +11,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from browser_fixture import seed
-from src.auth import UserManager
+from run_fixture import LOCAL, act_as
 from src.web.api import create_api
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
@@ -55,7 +55,7 @@ class RecordedAssignments(unittest.TestCase):
 
     def desktop(self):
         with patch.dict('os.environ', RC_STUDIO_DATA=str(self.root)):
-            app = create_api(desktop=True, serve_frontend=False)
+            app = create_api(serve_frontend=False)
         return TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 5000))
 
     def read(self, client, url=None):
@@ -138,23 +138,17 @@ class RecordedAssignments(unittest.TestCase):
             self.assertEqual(self.read(client)['identities'], [])
             self.assertEqual(client.post(self.live, json=dict(vehicle=car['id'], name='Stale')).status_code, 409)
 
-    def test_authenticated_directory_is_independent_of_camera_access(self):
-        users = UserManager(str(self.root / 'users.json'))
-        for name in ('local', 'other'):
-            users.register(name, 'test-password-123')
-        with TestClient(create_api(self.root, serve_frontend=False)) as client:
-            self.assertEqual(client.get(self.live).status_code, 401)
+    def test_directory_belongs_to_its_owner_and_follows_its_session_through_trash(self):
+        app = create_api(self.root, serve_frontend=False)
+        with TestClient(app, **LOCAL) as client:
             for name, status in [('other', 404), ('local', 200)]:
-                client.post('/api/login', json=dict(username=name, password='test-password-123')).raise_for_status()
+                act_as(app, name)
                 self.assertEqual(client.get(self.live).status_code, status)
                 self.assertEqual(client.post(self.live, json=dict(name='Mint', cross_session=False)).status_code, status)
             car, = self.read(client, self.live)['identities']
             self.assertIsNone(car['number'])
             self.save(client, self.read(client), change(vehicle=car['id']))
             self.assertEqual(self.read(client, self.live)['identities'][0]['number'], 1)
-            self.assertEqual(client.get('/api/live').status_code, 404)
-            self.assertEqual(client.get('/api/live/devices').status_code, 404)
-            self.assertEqual(client.patch(self.live, json={}).status_code, 405)
             trash, _ = self.ws.catalogue.move_to_trash(*self.ws.catalogue.get(self.session), None)
             self.assertEqual(client.get(self.live).status_code, 404)
             self.assertEqual(client.post(self.live, json=dict(name='Other')).status_code, 404)

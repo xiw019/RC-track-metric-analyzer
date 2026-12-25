@@ -14,8 +14,8 @@ from unittest.mock import call, patch
 import cv2
 import numpy as np
 from fastapi.testclient import TestClient
+from run_fixture import LOCAL, act_as
 
-from src.auth import UserManager
 from src.web.api import create_api
 from src.web.services.activity_catalogue import ActivityCatalogue
 from src.web.services.recording_store import RecordingStore
@@ -29,19 +29,16 @@ class ActivityApiTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.home = self.root / 'users' / 'alice'
-        users = UserManager(str(self.root / 'users.json'))
-        for name in ('alice', 'bobby'):
-            users.register(name, 'test-password-123')
         self.open_app()
 
     def open_app(self):
-        self.client = self.enterContext(TestClient(create_api(self.root, serve_frontend=False)))
-        self.assertEqual(self.client.get('/api/activities').status_code, 401)
+        self.app = create_api(self.root, serve_frontend=False)
+        self.client = self.enterContext(TestClient(self.app, **LOCAL))
         self.login('alice')
 
     def login(self, name):
-        result = self.client.post('/api/login', json=dict(username=name, password='test-password-123'))
-        self.assertEqual(result.status_code, 200)
+        """Act as another library owner. The product has one, but services scope every read by owner."""
+        act_as(self.app, name)
 
     def post(self, url, **data):
         response = self.client.post(url, json=data)
