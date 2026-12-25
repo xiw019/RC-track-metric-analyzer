@@ -1,5 +1,6 @@
-import { VehiclePicker } from "../VehicleOptions";
 import { Plus, Undo2 } from "lucide-react";
+import { feedbackChanges, moves, undos } from "./library";
+import { VehiclePicker } from "./VehicleOptions";
 import type { VehicleLibrary } from "./useVehicleLibrary";
 
 type Props = { library: VehicleLibrary };
@@ -13,7 +14,7 @@ export function VehicleControls({ library }: Props) {
     filter,
     filterBy,
     clear,
-    undo,
+    submit,
     busy,
   } = library;
   return (
@@ -29,8 +30,8 @@ export function VehicleControls({ library }: Props) {
         </>
       )}
       {!!chosen.length && <button onClick={clear}>Clear selection</button>}
-      {undo && (
-        <button disabled={busy} onClick={undo}>
+      {!!chosen.length && chosen.every((row) => row.can_undo) && (
+        <button disabled={busy} onClick={() => submit(undos(chosen))}>
           <Undo2 size={14} />
           Undo assignment
         </button>
@@ -66,7 +67,7 @@ function PhotoPairs({ pairs }: Pick<VehicleLibrary, "pairs">) {
 }
 
 export function TrainingControls({ library }: Props) {
-  const { identities, pairs, chosen, label, assign, feedback, busy } = library;
+  const { identities, pairs, chosen, label, submit, busy } = library;
   const suggestion = chosen.length === 1 ? chosen[0].suggestion : undefined;
   return (
     <div className="vlBar vlLearn">
@@ -80,17 +81,17 @@ export function TrainingControls({ library }: Props) {
         <small>Confirm photos of two different cars to get suggestions.</small>
       )}
       {chosen.some((e) => e.can_learn && !e.confirmed) && (
-        <button disabled={busy} onClick={() => feedback(true)}>
+        <button disabled={busy} onClick={() => submit(feedbackChanges(chosen, true))}>
           Confirm current identities
         </button>
       )}
       {chosen.some((e) => e.confirmed) && (
-        <button disabled={busy} onClick={() => feedback(false)}>
+        <button disabled={busy} onClick={() => submit(feedbackChanges(chosen, false))}>
           Remove from training
         </button>
       )}
       {suggestion && (
-        <button disabled={busy} onClick={() => assign(chosen, suggestion)}>
+        <button disabled={busy} onClick={() => submit(moves(chosen, suggestion))}>
           <span>Accept suggestion</span>{" "}
           <b translate="no">{label(suggestion)}</b>
         </button>

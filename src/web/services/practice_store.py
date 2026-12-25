@@ -11,7 +11,7 @@ from threading import Event, Lock
 
 from ...analysis.timing import LIVE, Clock
 from ...domain.activity import Run
-from . import practice_identity as identity
+from . import assignments, practice_identity as identity
 from .activity_catalogue import VISIBLE_RUNS, CatalogueUnavailable, Conflict, NotFound
 from .activity_workspace import ActivityWorkspace
 from .practice_writer import Measurements, PracticeWriter, save_laps
@@ -144,17 +144,20 @@ class PracticeStore:
                 raise Conflict('This Run is no longer active.')
             method = 'review' if review else 'new'
             if vehicle is None:
-                vehicle = add_entry(db, self.session)
+                car, vehicle = add_entry(db, self.session)
             else:
                 method = 'recall'
-                if not db.execute('SELECT 1 FROM practice_entries WHERE session=? AND number=?',
-                                  (self.session, vehicle)).fetchone():
+                entry = db.execute('SELECT vehicle_id FROM practice_entries WHERE session=? AND number=?',
+                                   (self.session, vehicle)).fetchone()
+                if not entry:
                     raise NotFound('Car not found.')
-                if db.execute("""SELECT 1 FROM stints WHERE run=? AND vehicle=?
-                        AND (reason IS NULL OR seen>=?)""", (run, vehicle, at)).fetchone():
+                car = entry[0]
+                if db.execute("""SELECT 1 FROM stints s JOIN current_assignments a ON a.car=s.id
+                        WHERE s.run=? AND a.vehicle=? AND (s.reason IS NULL OR s.seen>=?)""",
+                              (run, car, at)).fetchone():
                     raise Conflict('This car was already on track at that time.')
-            db.execute('INSERT INTO stints VALUES(?,?,?,?,?,?,NULL,NULL)',
-                       (stint, run, vehicle, at, at, json.dumps(profile)))
+            db.execute('INSERT INTO stints VALUES(?,?,?,?,?,NULL,NULL)', (stint, run, at, at, json.dumps(profile)))
+            assignments.record(db, self.session, stint, assignments.Decision(car, review=method == 'review'))
             identity.add_track(db, stint, at, method, profile)
             if self.projection:
                 db.execute('INSERT INTO live_geometry VALUES(?,?)', (stint, json.dumps(self.projection)))

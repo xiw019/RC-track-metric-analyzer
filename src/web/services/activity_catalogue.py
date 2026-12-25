@@ -86,7 +86,7 @@ class ActivityCatalogue:
     """All active reads use the same relational ownership and archive visibility rules."""
 
     def __init__(self, home: Path):
-        self.path = home / 'run-library-v6.sqlite3'
+        self.path = home / 'run-library-v7.sqlite3'
 
     @contextmanager
     def transaction(self, *, write=False, timeout=3):

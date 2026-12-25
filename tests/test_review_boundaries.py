@@ -7,12 +7,11 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from practice_journal import read_history
+from practice_journal import assign_stint, read_history
 from src.analysis.trajectory_csv import trajectory_csv
 from src.analysis.timing import LIVE, Clock, session_laps
 from src.domain.activity import ActivitySession
 from src.live.session import LiveSession
-from src.web.routes.live import StintMove
 from src.web.services.activity_catalogue import Conflict
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
@@ -122,7 +121,7 @@ class ReviewTests(unittest.TestCase):
         run, key, number = timed_run.admit(self.store, None, 0, profile=profile)
         timed_run.finish(self.store, run, 'absent', leaving=[key])
         target = read_history(self.store)[0]['vehicle_id']
-        VehicleLibrary(self.workspace, self.key).move([StintMove(stint=key, previous=number, target=target, revision=0)])
+        assign_stint(VehicleLibrary(self.workspace, self.key), key, target)
         self.assertEqual(self.store.profiles(), [(number, profile)])
         session, version = self.workspace.catalogue.get(self.key)
         trash, _ = self.workspace.catalogue.move_to_trash(session, version, 0)
@@ -154,16 +153,15 @@ class ReviewTests(unittest.TestCase):
         timed_run.finish(self.store, run, 'absent', leaving=[key])
         library = VehicleLibrary(self.workspace, self.key)
         target = read_history(self.store)[0]['vehicle_id']
-        library.move([StintMove(stint=key, previous=number, target=None, revision=0)])
+        assign_stint(library, key, 'new')
         self.assertFalse(read_history(self.store)[0]['review'])
-        undo = StintMove(stint=key, previous=number+1, target=target, revision=1, undo=True)
-        library.move([undo])
+        assign_stint(library, key, None, 1, undo=True)
         self.assertTrue(read_history(self.store)[0]['review'])
         self.assertFalse(self.store.profiles())
-        library.move([StintMove(stint=key, previous=number, target=target, revision=2)])
+        assign_stint(library, key, target, 2)
         self.assertEqual(self.store.profiles(), [(number, profile)])
         with self.assertRaises(Conflict):
-            library.move([undo])
+            assign_stint(library, key, None, 1, undo=True)
 
     def test_bad_clip_does_not_block_next_clip_or_capture(self):
         run, key, _ = timed_run.admit(self.store, None, 0)

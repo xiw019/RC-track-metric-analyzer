@@ -3,7 +3,7 @@ import { useState, useRef, type DragEvent } from "react";
 import { CarFront, Check, GripVertical, Pencil } from "lucide-react";
 import { Photo } from "./VehiclePhoto";
 import type { VehicleLibrary } from "./useVehicleLibrary";
-import type { Stint, Identity } from "./vehicleChanges";
+import { moves, type Stint, type Identity } from "./library";
 
 const dragType = "application/x-rc-stints";
 
@@ -22,7 +22,7 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
     selected,
     filter,
     toggle,
-    assign,
+    submit,
     edit,
     label,
     photo,
@@ -50,7 +50,7 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
     endDrag();
     const source = event.dataTransfer.getData(dragType);
     if (!busy && rows.some((row) => row.id === source))
-      void assign(rows, target);
+      void submit(moves(rows, target));
   }
 
   function picture(row: Stint) {
@@ -69,8 +69,8 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
         type="button"
         className="vlTile"
         aria-pressed={active}
-        disabled={busy || !e.reason}
-        draggable={!busy && !!e.reason}
+        disabled={busy || e.on_track}
+        draggable={!busy && !e.on_track}
         onClick={() => toggle(e)}
         onDragStart={(event) => startDrag(event, e)}
         onDragEnd={endDrag}
@@ -97,7 +97,7 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
           </em>
         )}
         {e.review && <em>Check identity</em>}
-        {!e.reason && <em>On track</em>}
+        {e.on_track && <em>On track</em>}
       </button>
     );
   }
@@ -159,7 +159,7 @@ export default function VehicleBoard({ library, runNames }: BoardProps) {
           <button
             className="vlAssign"
             disabled={busy || singleOwner === c.id}
-            onClick={() => assign(chosen, c.id)}
+            onClick={() => submit(moves(chosen, c.id))}
           >
             Assign
           </button>

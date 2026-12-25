@@ -16,9 +16,8 @@ from time import perf_counter, sleep
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from practice_journal import read_history
+from practice_journal import assign_stint, read_history
 from src.domain.activity import ActivitySession
-from src.web.routes.live import StintMove
 from src.web.services.vehicle_directory import VehicleDirectory
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.practice_store import PracticeStore
@@ -58,7 +57,7 @@ def practice_fixture(workspace, runs, cars):
                                ((stint, lap, lap * 10) for lap in range(1, SECONDS // 10 + 1)))
             db.execute('UPDATE stints SET seen=? WHERE run=?', (SECONDS, run))
         timed_run.finish(store, run, 'stopped', leaving=stints)
-        VehicleLibrary(workspace, SESSION).move([StintMove(stint=stints[0], previous=2, target=target, revision=0)])
+        assign_stint(VehicleLibrary(workspace, SESSION), stints[0], target)
     return store
 
 

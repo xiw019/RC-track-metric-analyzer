@@ -1,5 +1,4 @@
-import { vehicleLabel } from "../../VehicleOptions";
-import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Activity } from "lucide-react";
 import { ApiError } from "../../api";
 import type { ReplaySource } from "../../activity/model";
@@ -12,8 +11,10 @@ import { vehicleRows, type Now, type Point, type Row, type RunLap } from "../met
 import { useMetrics, useTraces } from "../useMetrics";
 import TrackMetrics from "../TrackMetrics";
 import { LapPicker, colors } from "./LapPicker";
-import { useRecordedVehicles } from "./RecordingAssignments";
-import { LapIdentity, StintReview } from "./LapIdentity";
+import AssignmentForm from "../../vehicles/AssignmentForm";
+import { useVehicles } from "../../vehicles/useVehicles";
+import { vehicleLabel } from "../../vehicles/VehicleOptions";
+import LapIdentity from "./LapIdentity";
 import { useRunWrite } from "./runWrite";
 import "../trackMetrics.css";
 import "./runWorkbench.css";
@@ -228,14 +229,29 @@ function RunView({
   }, [rows, chosen]);
   const active = laps.at(-1);
   const timed = owner.linkId === "live";
-  const track = review && active && !timed ? Number(active.car.split("/").at(-1)) : undefined;
-  const { panel, editor, failed } =
-    useRecordedVehicles(timed ? undefined : owner, revision?.split(".")[0], reload, readOnly, track);
+  const open = live || !!data?.open;
+  const vehicles = useVehicles(owner.sessionId, owner.linkId, { version: revision?.split(".")[0], changed: reload });
+  const summary = useRef<HTMLElement>(null);
   const showData = !!data && !setup && !focusCapture;
-  const canCheck = !readOnly && detail && !!active && (!timed || (!live && !data?.open));
+  const canCheck = !readOnly && !open && detail && !!active;
   const selected = useMemo(() => new Map(chosen.map((id, i) => [id, colors[i]])), [chosen]);
   const toggleLap = useCallback(({ id }: RunLap) => select((prev) =>
     prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id].slice(0, colors.length)), []);
+  function reviewCar() {
+    // Another window can have moved this car since the last read.
+    if (vehicles.data) vehicles.refresh();
+    else vehicles.load();
+    setReview(true);
+  }
+  function refreshCars() {
+    vehicles.refresh();
+    if (!review) summary.current?.focus();
+  }
+  const cars = vehicles.data;
+  const carStatus = vehicles.error ? <div role="alert" className="banner warn">
+    <span>{vehicles.error}</span>
+    <button autoFocus disabled={vehicles.busy} onClick={refreshCars}>Reload</button>
+  </div> : !cars && vehicles.busy && <span role="status">Loading vehicle library...</span>;
   const openLap = useCallback(({ id }: RunLap) => {
     select([id]);
     setDetail(true);
@@ -256,7 +272,7 @@ function RunView({
         <Activity size={20} />
         <strong translate="no">{title}</strong>
         {saving && !review && <span role="status">Saving…</span>}
-        {data && !error && !failed && confirm}
+        {data && !error && !vehicles.error && confirm}
         {setup && <b>Camera setup</b>}
         {showData && (
           <>
@@ -266,7 +282,7 @@ function RunView({
             <button aria-pressed={detail} onClick={() => setDetail(true)}>
               Lap Analysis
             </button>
-            {canCheck && <button aria-haspopup="dialog" disabled={saving} onClick={() => setReview(true)}>
+            {canCheck && <button aria-haspopup="dialog" disabled={saving} onClick={reviewCar}>
               Review identity
             </button>}
           </>
@@ -283,9 +299,18 @@ function RunView({
         </div>
       ))}
       {!data && !error && !timed && <p role="status">Working…</p>}
-      {data && panel}
+      {data && !open && <>
+        {!review && carStatus}
+        <details className="vehicleAssignments" onToggle={(e) => { if (e.currentTarget.open) vehicles.load(); }}>
+          <summary ref={summary}>Vehicle assignments</summary>
+          {cars && <AssignmentForm vehicles={vehicles} data={cars} readOnly={readOnly}
+            cars={cars.entries.filter((car) => car.run === owner.runId)} />}
+        </details>
+      </>}
       {review && canCheck && <LapIdentity lap={active} close={() => setReview(false)}>
-        {timed ? <StintReview {...owner} stint={active.car} saved={reload} /> : editor}
+        {carStatus}
+        {cars && <AssignmentForm key={active.car} vehicles={vehicles} data={cars} single
+          cars={cars.entries.filter((car) => car.id === active.car)} />}
       </LapIdentity>}
       {!showData ? null : !detail ? (
         <TrackMetrics metrics={data} rows={rows} unit={unit} now={now} selected={selected} limit={colors.length}

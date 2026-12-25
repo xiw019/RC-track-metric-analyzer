@@ -45,7 +45,7 @@ class PhotoArchiveTests(VehicleLibraryCase):
         self.photo_stint(0, (40, 210, 80))
         self.configure(2)
         routes = self.client.app.routes
-        library = next(r for r in routes if getattr(r, 'name', '') == 'identities' and 'GET' in r.methods)
+        library = next(r for r in routes if getattr(r, 'name', '') == 'read_vehicles' and 'GET' in r.methods)
         user = library.dependant.dependencies[0].call
         with patch.dict(self.client.app.dependency_overrides, {user: lambda: 'other'}):
             self.assert_archive()
@@ -92,7 +92,7 @@ class PhotoArchiveTests(VehicleLibraryCase):
         self.photo_stint(0, (40, 40, 220))
         self.assertFalse(self.client.get(self.url).json()['entries'][0].get('photo'))
         catalogue.restore(trash)
-        url = f"/api/practice/{other.session}/photos/{old['id']}"
+        url = f"/api/activities/{other.session}/vehicles/photos/{old['id']}"
         self.client.delete(url, params=dict(revision=0, shell_revision=1)).raise_for_status()
         self.assert_archive(0, 1, 1)
         self.photo_stint(5, (40, 40, 220))

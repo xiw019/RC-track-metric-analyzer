@@ -9,7 +9,7 @@ export async function checkSummaryReturn(page, origin) {
   const timing = page.locator(
     `[data-run-id="${runs[1].id}"] [data-run-timing]`,
   );
-  const summary = origin + "/api/practice/" + owner.id + "/identities/summary";
+  const summary = origin + "/api/activities/" + owner.id + "/vehicles/summary";
   const history = page.locator(".practiceHistory .sessionDashboard");
   const position = () =>
     timing.evaluate(async (el) => {

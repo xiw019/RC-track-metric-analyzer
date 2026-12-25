@@ -12,13 +12,13 @@ try {
   const [session] = await (await page.request.get(origin + "/api/activities")).json();
   const [run] = session.runs;
   const [link] = run.sources;
-  const directory = origin + "/api/practice/" + session.id + "/identities";
-  const url = origin + `/api/activities/${session.id}/runs/${run.id}/sources/${link.id}/assignments`;
+  const directory = origin + "/api/activities/" + session.id + "/vehicles";
+  const url = directory + "?source=" + link.id;
   const before = await (await page.request.get(url)).json();
   const saved = await page.request.patch(url, {
     data: {
-      tracks_version: before.tracks_version,
-      changes: [{ track: before.tracks[0].id, revision: 0, vehicle: null }],
+      version: before.version,
+      changes: [{ car: before.entries[0].id, revision: 0, vehicle: "new" }],
       new_name: "Copper",
     },
   });
@@ -66,7 +66,7 @@ try {
   await target.getByText("Indigo", { exact: true }).waitFor();
   await button("New identity").click();
   await page.getByLabel("Car name", { exact: true }).fill("Track");
-  await page.route(directory, (route) => route.fulfill({ status: 503,
+  await page.route(directory + "?source=live", (route) => route.fulfill({ status: 503,
     json: { detail: "Library temporarily unavailable" } }), { times: 1 });
   await button("Save identity").click();
   await button("Refresh library").click();

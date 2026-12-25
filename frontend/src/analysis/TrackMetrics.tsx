@@ -1,7 +1,7 @@
 import { memo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { num, sg } from "../format";
 import { displaySpeed, type SpeedUnit } from "../replay/speedColors";
-import { vehicleLabel } from "../VehicleOptions";
+import { vehicleLabel } from "../vehicles/VehicleOptions";
 import type { Metrics, Now, Row, RunLap } from "./metrics";
 
 /** Readings that change with playback. A Live capture passes the list of its last status. */

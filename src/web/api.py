@@ -15,11 +15,12 @@ from ..core.acceleration import probe_device
 from .routes.activities import register_activities
 from .routes.calibration import register_calibration
 from .routes.exports import register_exports
-from .routes.live import register_live, register_vehicles
+from .routes.live import register_live
 from .routes.recordings import register_recordings
 from .routes.results import register_results
 from .routes.track_library import register_track_library
 from .routes.tracking import register_tracking
+from .routes.vehicles import register_vehicles
 from .services.recording_store import RecordingStore
 from .services.result_service import ResultService
 from .services.tracking_jobs import TrackingJobs
@@ -91,6 +92,7 @@ def create_api(
     register_recordings(app, local_owner, store, results)
     register_activities(app, local_owner, store, queue, results)
     live = register_live(app, local_owner, store, queue)
+    register_vehicles(app, local_owner, store, live)
     register_track_library(app, local_owner, store)
     register_calibration(app, local_owner, store, results)
     register_tracking(app, local_owner, store, queue)

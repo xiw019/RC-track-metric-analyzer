@@ -33,9 +33,11 @@ def evidence(catalogue):
     """Normalize random Stint IDs by admission order and hash committed samples and laps."""
     digest = sha256()
     with catalogue.transaction() as db:
-        for table, fields in [('positions', 'at,x,y,width,height'), ('passages', 'at,number,duration')]:
+        for table, fields in [('positions', 'at,x,y,width,height'), ('passages', 'at,m.number,duration')]:
             digest.update(table.encode())
-            for row in db.execute(f"""SELECT s.rowid, s.vehicle, {fields} FROM stints s
+            for row in db.execute(f"""SELECT s.rowid, e.number AS vehicle, {fields} FROM stints s
+                    JOIN assignments a ON a.car=s.id AND a.revision=0
+                    JOIN practice_entries e ON e.session=a.session AND e.vehicle_id=a.vehicle
                     JOIN {table} m ON m.stint=s.id ORDER BY s.rowid,m.at"""):
                 digest.update(repr(tuple(row)).encode())
         count, last = db.execute('SELECT count(*),max(at) FROM positions').fetchone()

@@ -8,7 +8,7 @@ Select **Open run**. A single available recording opens its editor. If several r
 
 1. Select a car or open **Lap Analysis**. The last lap selected sets the context for video and corrections. Other selected laps remain in the comparison.
 2. Choose **Replay camera** to open a video. A known time offset or a shared recording keeps the playhead aligned. A camera without a clock mapping plays independently. Choosing a camera leaves the timing result unchanged. Select **No video** to release the player.
-3. Choose **Review identity**. Check the car, lap time and scope before changing the assignment. Every lap of that recording track or Live Stint moves together. The change saves immediately. During capture, wait for timing to stop. Use **Undo assignment** before closing a Live review. Recording assignments retain their undo history after reopening.
+3. Choose **Review identity**. Check the car, lap time and scope before changing the assignment. Every lap of that recording track or Live Stint moves together. The change saves immediately. During capture, wait for timing to stop. **Undo** restores the previous assignment, one step at a time, also after reopening.
 4. For several recording fragments, use **Vehicle assignments**. Select all matching tracks, then choose an existing vehicle or create one. A vehicle name can be reused across Sessions. Each Session keeps its own number. If another window edited the vehicle, refresh the directory before trying again.
 
 ## Start with a video
@@ -73,7 +73,7 @@ A pinned outline identifies the intended layout. Each [manual registration](Digi
 
 ## Storage and recovery
 
-Each owner has a directory under `users`. The development branch uses [run-library-v6.sqlite3](Architecture.md#session-and-run-ownership) for Events, Sessions, Runs, sources, timing and identities. The Track library stays in `tracks.sqlite3`. The first launch opens an empty activity list even when an earlier experimental database exists. No old catalogue is imported or converted. Original media can be linked again. Each new link owns `studio/{link_id}` and starts without earlier reports.
+Each owner has a directory under `users`. The development branch uses [run-library-v7.sqlite3](Architecture.md#session-and-run-ownership) for Events, Sessions, Runs, sources, timing and identities. The Track library stays in `tracks.sqlite3`. The first launch opens an empty activity list even when an earlier experimental database exists. No old catalogue is imported or converted. Original media can be linked again. Each new link owns `studio/{link_id}` and starts without earlier reports.
 
 Recording availability uses the filename, byte count and modification time. A replacement preserving all three fields may evade detection. Treat a missing source as unavailable for playback. Restore the original media before opening the Run. A broken catalogue must never trigger a library reset.
 

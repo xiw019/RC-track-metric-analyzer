@@ -188,7 +188,7 @@ class LiveReviewTests(VehicleLibraryCase):
         entry, = saved.json()['entries']
         self.assertTrue(entry['in_training'])
         stint = entry['id']
-        photo = f'{self.practice}/photos/{stint}'
+        photo = f'{self.url}/photos/{stint}'
         jpeg = self.client.get(photo).content
         self.start()
         _, version = self.catalogue.get(self.key)

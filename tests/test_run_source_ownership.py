@@ -464,17 +464,12 @@ class RunSourceOwnershipTests(unittest.TestCase):
         path.unlink()
         real.replace(path)
         self.assert_report(0)
-        saved = '/api/activities/{}/runs/{}/sources/{}/assignments'.format(*self.headers.values())
-        self.client.get(saved).raise_for_status()
-        (self.folder / 'report-motion.npz').symlink_to(real)
-        self.assertEqual(self.client.get(saved).status_code, 404)
-        (self.folder / 'report-motion.npz').unlink()
-        self.client.get(saved).raise_for_status()
         # The other Run's folder must not stand in for this one.
         real = self.folder.with_name('moved')
         self.folder.replace(real)
         self.folder.symlink_to(self.folder.with_name(self.session.runs[1].sources[0].id), target_is_directory=True)
-        self.assertEqual(self.client.get(saved).status_code, 404)
+        report = '/api/activities/{}/runs/{}/sources/{}/report'.format(*self.headers.values())
+        self.assertEqual(self.client.get(report).status_code, 404)
         self.assert_report(1)
 
     def test_rebinding_during_measurement_discards_the_result(self):

@@ -51,7 +51,7 @@ class PracticeVideoTests(VehicleLibraryCase):
         row, = self.client.get(self.url).json()['entries']
         self.assertEqual(row['photo'], 'video')
         self.assertFalse(row.get('can_learn'))
-        url = f'{self.practice}/photos/{self.stint}'
+        url = f'/api/activities/{self.store.session}/vehicles/photos/{self.stint}'
         reply = self.client.get(url)
         self.assertEqual(reply.status_code, 200)
         image = cv2.imdecode(np.frombuffer(reply.content, np.uint8), cv2.IMREAD_COLOR)
@@ -65,7 +65,7 @@ class PracticeVideoTests(VehicleLibraryCase):
         link, = self.clips(10)
         folder = self.path(link).parent
         original = type(folder).is_symlink
-        url = f'{self.practice}/photos/{self.stint}'
+        url = f'/api/activities/{self.store.session}/vehicles/photos/{self.stint}'
         with patch.object(type(folder), 'is_symlink', lambda p: p == folder or original(p)):
             self.assertEqual(self.client.get(url).status_code, 204)
             self.assertEqual(self.manifest(), EMPTY)

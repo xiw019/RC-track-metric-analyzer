@@ -2,7 +2,7 @@ import { num } from "../format";
 import { useRef, useState } from "react";
 import { CarFront, Trash2 } from "lucide-react";
 import type { VehicleLibrary } from "./useVehicleLibrary";
-import type { Stint } from "./vehicleChanges";
+import type { Stint } from "./library";
 
 export function Photo({ src, kind }: { src: string; kind: Stint["photo"] }) {
   const [failed, fail] = useState(false);
@@ -92,7 +92,7 @@ export function SelectedPhoto({
   const dialog = useRef<HTMLDialogElement>(null);
   const { chosen, entries, label, photo, deletePhoto, busy, error } = library;
   const row = chosen[0];
-  if (chosen.length !== 1 || !row.reason || row.photo !== "saved")
+  if (chosen.length !== 1 || row.on_track || row.photo !== "saved")
     return null;
 
   const details = (

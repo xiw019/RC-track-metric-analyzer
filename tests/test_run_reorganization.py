@@ -38,7 +38,7 @@ class MixedRunTests(unittest.TestCase):
         self.wrong = f'/api/activities/{other.id}/runs/{run}'
         self.practice = f'/api/practice/{session.id}'
         self.live = self.run + '/metrics?source=live'
-        self.library = self.practice + '/identities'
+        self.library = self.home + '/vehicles'
 
     def desktop(self):
         with patch.dict('os.environ', RC_STUDIO_DATA=str(self.root)):
@@ -84,9 +84,8 @@ class MixedRunTests(unittest.TestCase):
 
     def correction(self, client):
         first, second = client.get(self.library).raise_for_status().json()['entries']
-        change = dict(stint=second['id'], previous=second['vehicle'], target=first['vehicle_id'], revision=0)
-        undo = dict(change, previous=first['vehicle'], target=second['vehicle_id'], revision=1, undo=True)
-        return change, undo
+        change = dict(car=second['id'], vehicle=first['vehicle_id'], revision=0)
+        return change, dict(change, vehicle=None, revision=1, undo=True), second['vehicle_id']
 
     def test_correct_reopen_undo_and_restore_without_media(self):
         with self.desktop() as client:
@@ -97,13 +96,13 @@ class MixedRunTests(unittest.TestCase):
             reports = [self.recording(client, *view) for view in views]
             self.assertEqual([r[0] for r in reports], ['Front', 'Side', 'Evening'])
             laps = self.live_laps(client)
-            change, undo = self.correction(client)
+            change, undo, original = self.correction(client)
             client.patch(self.library, json=dict(changes=[change])).raise_for_status()
 
         self.media.rename(self.root / 'disconnected')
         with self.desktop() as client:
             rows = client.get(self.library).raise_for_status().json()['entries']
-            self.assertEqual([row['vehicle_id'] for row in rows], [change['target']] * 2)
+            self.assertEqual([row['vehicle_id'] for row in rows], [change['vehicle']] * 2)
             self.assertEqual(self.live_laps(client), laps)
             client.patch(self.library, json=dict(changes=[undo])).raise_for_status()
             self.assertEqual(client.patch(self.library, json=dict(changes=[change])).status_code, 409)
@@ -115,7 +114,7 @@ class MixedRunTests(unittest.TestCase):
         with self.desktop() as client:
             client.post(restore).raise_for_status()
             rows = client.get(self.library).raise_for_status().json()['entries']
-            self.assertEqual([row['vehicle_id'] for row in rows], [change['target'], undo['target']])
+            self.assertEqual([row['vehicle_id'] for row in rows], [change['vehicle'], original])
             self.assertEqual([row['revision'] for row in rows], [0, 2])
             self.assertEqual(self.live_laps(client), laps)
             self.assertEqual([self.recording(client, *view) for view in views], reports)
@@ -128,10 +127,10 @@ class MixedRunTests(unittest.TestCase):
 
     def test_stale_window_cannot_target_a_retired_number_but_undo_can_restore_it(self):
         with self.desktop() as first, self.desktop() as second:
-            change, undo = self.correction(first)
+            change, undo, _ = self.correction(first)
             original = second.get(self.library).raise_for_status().json()['entries']
             retired = original[1]['vehicle_id']
-            stale = dict(stint=original[0]['id'], previous=original[0]['vehicle'], revision=0, target=retired)
+            stale = dict(car=original[0]['id'], revision=0, vehicle=retired)
             first.patch(self.library, json=dict(changes=[change])).raise_for_status()
             self.assertEqual(second.patch(self.library, json=dict(changes=[stale])).status_code, 404)
             restored = first.patch(self.library, json=dict(changes=[undo])).raise_for_status().json()
@@ -139,12 +138,11 @@ class MixedRunTests(unittest.TestCase):
 
     def test_no_unversioned_assignment_after_undo(self):
         with self.desktop() as client:
-            change, undo = self.correction(client)
+            change, undo, _ = self.correction(client)
             for action in (change, undo):
                 client.patch(self.library, json=dict(changes=[action])).raise_for_status()
             rows = client.get(self.library).raise_for_status().json()['entries']
-            stale = client.put(self.practice + '/' + change['stint'],
-                               json=dict(previous=change['previous'], vehicle=undo['previous']))
+            stale = client.put(self.library + '/' + change['car'], json=dict(vehicle=change['vehicle']))
             self.assertIn(stale.status_code, (404, 405))
             self.assertEqual(client.get(self.library).json()['entries'], rows)
 
@@ -356,11 +354,11 @@ class MixedRunTests(unittest.TestCase):
             client.put(url, json=dict(adopted=self.b, version=version)).raise_for_status()
             name, measured = self.recording(client, self.run, self.b)
             self.assertEqual(name, 'Side')
-            assignments = f'{self.run}/sources/{self.b}/assignments'
+            assignments = f'{self.library}?source={self.b}'
             source = client.get(assignments).raise_for_status().json()
             target = initial['entries'][0]['vehicle_id']
-            body = dict(tracks_version=source['tracks_version'],
-                        changes=[dict(track=source['tracks'][0]['id'], revision=0, vehicle=target)])
+            body = dict(version=source['version'],
+                        changes=[dict(car=source['entries'][0]['id'], revision=0, vehicle=target)])
             client.patch(assignments, json=body).raise_for_status()
         self.media.rename(self.root / 'disconnected')
         with self.desktop() as client:
@@ -572,17 +570,16 @@ class MixedRunTests(unittest.TestCase):
             self.assertEqual({name: first.headers[name] for name in pins}, pins)
             self.assertEqual([car['label'] for car in first.json()['cars']], ['Front'])
             self.assertNotIn('X-RC-Tracks', client.get(self.live).raise_for_status().headers)
-            link = client.get(base + '/assignments').raise_for_status().json()
-            track, = link['tracks']
-            body = dict(tracks_version=tracks, new_name='Silver',
-                        changes=[dict(track=track['id'], revision=0, vehicle=None)])
-            client.patch(base + '/assignments', json=body).raise_for_status()
+            assignments = f'{self.library}?source={self.a}'
+            car, = client.get(assignments).raise_for_status().json()['entries']
+            body = dict(version=tracks, new_name='Silver', changes=[dict(car=car['id'], revision=0, vehicle='new')])
+            client.patch(assignments, json=body).raise_for_status()
             with patch.object(result_service, 'analyse', side_effect=AssertionError('Recomputed timing')):
                 saved = client.get(metrics, headers=pins).raise_for_status().json()
                 self.assertEqual([car['label'] for car in saved['cars']], ['Silver'])
                 self.assertEqual(len(saved['laps']), 2)
                 lap = saved['laps'][0]
-                path = base + f"/laps/{track['id']}/{lap['number']}"
+                path = base + f"/laps/{car['id'].split('/')[-1]}/{lap['number']}"
                 trace = client.get(path, headers=pins).raise_for_status().json()
                 self.assertEqual((trace['view'], trace['width'], trace['height']), (self.a, 320, 180))
                 points = trace['points']

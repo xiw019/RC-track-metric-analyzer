@@ -1,21 +1,21 @@
-import { matchesRevisions } from "../src/vehicleSelection.ts";
+import { matchesRevisions } from "../src/vehicles/selection.ts";
 import { num } from "../src/format.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  assignments,
+  confirmations,
   feedbackChanges,
-  undoChanges,
-  remainingUndo,
+  moves,
+  undos,
   indexLibrary,
   compareStints,
-} from "../src/live/vehicleChanges.ts";
+} from "../src/vehicles/library.ts";
 
 const stint = (id, changes = {}) => ({
   id,
   vehicle_id: "blue",
-  vehicle: 2,
   revision: 0,
+  on_track: false,
   reason: "absent",
   review: false,
   laps: [],
@@ -31,23 +31,20 @@ function library(entries) {
   return indexLibrary({ entries, identities: [], vehicles });
 }
 
-test("batch moves skip active and already assigned cars and keep fresh identities explicit", () => {
+test("batch moves skip active and already assigned cars, for a Stint and a recorded track", () => {
   const rows = [
     stint("a"),
-    stint("b", { reason: null }),
-    stint("c", { vehicle_id: "red", vehicle: 1 }),
+    stint("b", { on_track: true, reason: null }),
+    stint("c", { vehicle_id: "red" }),
+    { id: "link/analysis/7", name: "Side", vehicle_id: null, revision: 3, review: true, on_track: false },
   ];
-  assert.deepEqual(assignments(rows, "blue"), [
-    { stint: "c", target: "blue", previous: 1, revision: 0 },
+  assert.deepEqual(moves(rows, "blue"), [
+    { car: "c", vehicle: "blue", revision: 0 },
+    { car: "link/analysis/7", vehicle: "blue", revision: 3 },
   ]);
-  assert.deepEqual(
-    assignments(rows, null).map((c) => c.stint),
-    ["a", "c"],
-  );
-  assert.deepEqual(
-    assignments(rows.slice(0, 1), "blue", true).map((c) => c.stint),
-    ["a"],
-  );
+  assert.deepEqual(moves(rows, "new").map((c) => c.car), ["a", "c", "link/analysis/7"]);
+  assert.deepEqual(moves(rows, null).map((c) => c.car), ["a", "c"], "A car without a vehicle has nothing to clear");
+  assert.deepEqual(confirmations(rows).map((c) => [c.car, c.vehicle]), [["a", "blue"], ["b", "blue"], ["c", "red"]]);
 });
 
 test("one missing or superseded stint invalidates the whole selection or undo", () => {
@@ -68,58 +65,14 @@ test("recording revisions distinguish track numbers from Live keys and ignore un
   assert.deepEqual([...picked], [[7, 1], [9, 0]]);
 });
 
-test("feedback changes only eligible photos and undo follows the saved revision", () => {
+test("feedback changes only eligible photos and undo names no vehicle", () => {
   const a = stint("a", { can_learn: true, review: true });
-  const b = stint("b", { can_learn: true, confirmed: true });
-  const before = [a, b, stint("data")];
-  const changes = feedbackChanges(before, true);
-  assert.deepEqual(changes, [
-    { stint: "a", previous: 2, target: "blue", revision: 0, learn: true },
-  ]);
-  assert.deepEqual(
-    feedbackChanges(before, false).map((c) => c.stint),
-    ["b"],
-  );
-  const after = [
-    { ...b, confirmed: false },
-    { ...a, confirmed: true, review: false, revision: 1 },
-  ];
-  assert.deepEqual(undoChanges(before, after, changes), [
-    { change: { stint: "a", previous: 2, revision: 1, target: "blue", undo: true }, photoOnly: false },
-  ]);
-  assert.deepEqual(undoChanges(before, before, changes), []);
-  const label = undoChanges([a], [{ ...a, confirmed: true }], changes);
-  assert.equal(label[0].photoOnly, true);
-});
-
-test("a peer deleting a photo invalidates only the label undo", () => {
-  const a = stint("a", { photo: "saved" });
-  const b = stint("b", { photo: "saved" });
-  const saved = [
-    { ...a, confirmed: true, revision: 1 },
-    { ...b, vehicle_id: "mint", vehicle: 9, revision: 1 },
-  ];
-  const changes = [...feedbackChanges([{ ...a, can_learn: true }], true), ...assignments([b], "mint")];
-  const undo = undoChanges([a, b], saved, changes);
-  assert.equal(undo.length, 2);
-  assert.deepEqual(remainingUndo(saved, undo), undo);
-  const deleted = saved.map((row) => ({ ...row, photo: "deleted" }));
-  assert.deepEqual(remainingUndo(deleted, undo).map((u) => u.change.stint), ["b"]);
-  assert.deepEqual(remainingUndo([saved[0]], undo), []);
-  assert.deepEqual(remainingUndo([saved[0], { ...saved[1], revision: 2 }], undo), []);
-});
-
-test("an identity move can be undone by ID even when rows change order", () => {
-  const before = [stint("a"), stint("b")],
-    moved = stint("a", {
-      vehicle_id: "mint",
-      vehicle: 9,
-      revision: 2,
-    });
-  assert.deepEqual(
-    undoChanges(before, [before[1], moved], assignments(before, "mint")),
-    [{ change: { stint: "a", previous: 9, revision: 2, target: "blue", undo: true }, photoOnly: false }],
-  );
+  const b = stint("b", { can_learn: true, confirmed: true, revision: 2 });
+  const rows = [a, b, stint("data")];
+  assert.deepEqual(feedbackChanges(rows, true), [{ car: "a", vehicle: "blue", revision: 0, learn: true }]);
+  assert.deepEqual(feedbackChanges(rows, false).map((c) => c.car), ["b"]);
+  // The server restores the replaced decision, so undo sends only the revision that the driver saw.
+  assert.deepEqual(undos([b]), [{ car: "b", vehicle: null, revision: 2, undo: true }]);
 });
 
 test("lap summary uses the first photo and best lap across every stint for a car", () => {
@@ -143,7 +96,7 @@ test("previous shells keep lap totals without supplying a cover or training phot
   assert.deepEqual(group(old, current), { vehicle_id: "blue", cover: current, laps: 2, best: 3 });
   assert.deepEqual(group(current, old), group(old, current));
   assert.deepEqual(feedbackChanges([old, current], true), feedbackChanges([current], true));
-  assert.equal(assignments([old], "red").length, 1);
+  assert.equal(moves([old], "red").length, 1);
 });
 
 test("a deleted photo cannot become the cover or erase laps", () => {
@@ -155,7 +108,7 @@ test("a deleted photo cannot become the cover or erase laps", () => {
   assert.deepEqual(group(deleted), { vehicle_id: "blue", laps: 1, best: 5, cover: undefined });
   assert.equal(group(deleted, preview).cover, preview);
   assert.equal(group(preview, deleted, first, last).cover, first);
-  assert.equal(assignments([deleted], "red").length, 1);
+  assert.equal(moves([deleted], "red").length, 1);
 });
 
 test("a stint without a photo candidate keeps its laps and cannot mask a video cover", () => {

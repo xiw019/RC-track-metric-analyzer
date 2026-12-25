@@ -1,9 +1,29 @@
 import type { VehicleSummary } from "../analysis/metrics";
 import type { Vehicle } from "../types";
 
-export type Stint = {
+/** A Stint of a Live capture or a track of a recording. */
+export type Car = {
   id: string;
   run: string;
+  /** A recorded track has a name. A Stint is known by its place in the Session. */
+  name?: string | null;
+  vehicle_id: string | null;
+  revision: number;
+  review: boolean;
+  can_undo: boolean;
+  on_track: boolean;
+  track_count?: number;
+  laps?: { number: number; duration: number }[];
+};
+export type Directory<C extends Car = Car, V extends Vehicle = Vehicle> = {
+  session_id: string;
+  source: string;
+  version: string | null;
+  can_clear: boolean;
+  identities: V[];
+  entries: C[];
+};
+export type Stint = Car & {
   started: number;
   photo?: "saved" | "video" | "deleted";
   photo_source?: {
@@ -17,9 +37,6 @@ export type Stint = {
   in_training?: boolean;
   vehicle: number;
   vehicle_id: string;
-  track_count: number;
-  revision: number;
-  review: boolean;
   previous_shell?: boolean;
   can_learn?: boolean;
   confirmed?: boolean;
@@ -32,39 +49,31 @@ export type Identity = Vehicle & {
   cross_session: boolean;
   examples?: number;
 };
-export type Library = {
-  entries: Stint[];
-  identities: Identity[];
+export type Library = Directory<Stint, Identity> & {
   vehicles: VehicleSummary[];
   pairs?: { same_car: number; co_visible: number } | null;
 };
 export type Change = {
-  stint: string;
-  previous: number;
+  car: string;
   revision: number;
+  vehicle: string | null;
   learn?: boolean;
   undo?: boolean;
-  target: string | null;
 };
 export type Summary = { stints: number; cars: number };
 
-function change(row: Stint, target: string | null): Change {
-  return {
-    stint: row.id,
-    previous: row.vehicle,
-    revision: row.revision,
-    target,
-  };
+const change = ({ id, revision }: Car, vehicle: string | null): Change => ({ car: id, revision, vehicle });
+
+/** Move cars to a vehicle, to a "new" one, or to none. */
+export function moves(cars: Car[], vehicle: string | null) {
+  return cars
+    .filter((car) => !car.on_track && car.vehicle_id !== vehicle)
+    .map((car) => change(car, vehicle));
 }
 
-export function assignments(
-  rows: Stint[],
-  target: string | null,
-  confirm = false,
-) {
-  return rows
-    .filter((row) => row.reason && (confirm || row.vehicle_id !== target))
-    .map((row) => change(row, target));
+/** Keep the vehicle of each car and settle its review. Eligible photos join the training set. */
+export function confirmations(cars: Car[]) {
+  return cars.filter((car) => car.vehicle_id).map((car) => change(car, car.vehicle_id));
 }
 
 export function feedbackChanges(rows: Stint[], learn: boolean) {
@@ -73,36 +82,9 @@ export function feedbackChanges(rows: Stint[], learn: boolean) {
     .map((row) => ({ ...change(row, row.vehicle_id), learn }));
 }
 
-// Undo uses the revision after the write. The server owns the review and label snapshots.
-export function undoChanges(
-  before: Stint[],
-  after: Stint[],
-  changes: Change[],
-) {
-  const previous = new Map(before.map((row) => [row.id, row]));
-  const moved = new Set(changes.map((c) => c.stint));
-  const undo: { change: Change; photoOnly: boolean }[] = [];
-  for (const row of after) {
-    const old = previous.get(row.id);
-    if (!old || !moved.has(row.id)) continue;
-    const photoOnly =
-      old.vehicle_id === row.vehicle_id && old.review === row.review;
-    if (photoOnly && (row.photo === "deleted" || !!old.confirmed === !!row.confirmed)) continue;
-    undo.push({
-      change: { ...change(row, old.vehicle_id), undo: true },
-      photoOnly,
-    });
-  }
-  return undo;
-}
-
-// Removing a photo does not advance the assignment revision. A peer can
-// delete it between writes without invalidating a genuine vehicle move.
-export function remainingUndo(entries: Stint[], batch: ReturnType<typeof undoChanges>) {
-  if (!batch.length) return batch;
-  const current = new Map(entries.map((row) => [row.id, row]));
-  if (batch.some(({ change }) => current.get(change.stint)?.revision !== change.revision)) return [];
-  return batch.filter(({ change, photoOnly }) => !photoOnly || current.get(change.stint)?.photo === "saved");
+// The server keeps the replaced decision with its review flag and training label.
+export function undos(cars: Car[]) {
+  return cars.map((car) => ({ ...change(car, null), undo: true }));
 }
 
 export function interrupted(row: Pick<Stint, "reason">) {
@@ -125,7 +107,7 @@ export function compareStints<T extends TimedEntry>(entries: T[], run = "", revi
   return Array.from(cars, ([id, stints]) => ({ id, stints }));
 }
 
-export function indexLibrary({ entries, identities, vehicles }: Library) {
+export function indexLibrary({ entries, identities, vehicles }: Pick<Library, "entries" | "identities" | "vehicles">) {
   const byId = new Map(identities.map((car) => [car.id, car]));
   const values = new Map(vehicles.map((car) => [car.vehicle_id, car]));
   const groups = new Map(

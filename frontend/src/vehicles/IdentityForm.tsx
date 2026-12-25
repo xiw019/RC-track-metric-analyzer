@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from "react";
-import { vehicleNameInput } from "../VehicleOptions";
+import { vehicleNameInput } from "./VehicleOptions";
 import type { VehicleLibrary } from "./useVehicleLibrary";
 
 export default function IdentityForm({ library }: { library: VehicleLibrary }) {

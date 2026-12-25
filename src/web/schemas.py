@@ -11,6 +11,8 @@ from ..core.drivable import DriveMask
 
 
 VehicleId = Annotated[str, Field(pattern='^[a-f0-9]{24}$')]
+# One result of a Run: its Live capture, or the link of a recording.
+SourceId = Annotated[str, Field(pattern='^(live|[a-f0-9]{24})$')]
 VehicleLabel = Annotated[str, Field(min_length=1, max_length=60, pattern=r'^[^\x00-\x1f\x7f]+$')]
 
 
