@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from httpx import HTTPStatusError
 
 from browser_fixture import save_oval, seed
+from run_fixture import publish_tracks, save_setup
 from dashboard_browser_fixture import seed_dashboard
 from src.analysis.metrics import SUMMARY, car_summary
 from src.domain.activity import ActivitySession
@@ -227,6 +228,55 @@ class RecordedGoldenTests(unittest.TestCase):
 
     def test_report_and_csv_match_the_reviewed_digest(self):
         self.assert_close(self.snapshot(), json.loads(GOLDEN.read_text(encoding='utf8')))
+
+
+class DefaultLineTests(unittest.TestCase):
+    def test_a_recording_without_a_line_is_timed_from_a_stored_default_until_the_driver_draws_one(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        get = serve(self.enterContext, root)
+        asset, car, video = seed(root)
+        session = get('/activities/import', method='POST',
+                      json=dict(name='Oval practice', date='2026-12-17', asset_id=asset)).json()
+        run, link = session['runs'][0]['id'], session['runs'][0]['sources'][0]['id']
+        store = RecordingStore(root)
+        plane = dict(points=[[10, 10], [310, 10], [310, 170], [10, 170]], width=6, height=3.2,
+                     use_grid=False, limits_checked=True)
+        save_setup(store, 'local', link, calibration=dict(plane, finish=[]))
+        publish_tracks(store, 'local', link,
+                       dict(video=dict(video, id=link), start_frame=0, end_frame=video['frames'] - 1, cars=[car]))
+        url = f"/activities/{session['id']}/runs/{run}/metrics"
+
+        def stored():
+            with ActivityWorkspace(store, 'local').catalogue.transaction() as db:
+                return db.execute('SELECT finish FROM analysis').fetchone()[0]
+
+        metrics = get(url).json()
+        self.assertEqual(metrics['finish'], dict(placed=True, default=True))
+        report = get(f'/videos/{link}/results').json()
+        finish = report['finish']
+        self.assertEqual(json.loads(stored()), finish)
+        self.assertEqual((finish['placed'], finish['default'], finish['frame']), (True, True, 0))
+        # The ellipse has no straight. The line crosses its flatter lower half, on the floor and in the picture.
+        for x, y in finish['line']:
+            self.assertTrue(90 < x < 230 and 110 < y < 170, (x, y))
+        for (x, y), (wx, wy) in zip(finish['line'], finish['world']):
+            self.assertAlmostEqual(wx - 7, (x - 10) * .02, places=4)
+            self.assertAlmostEqual(wy - 13.4, (y - 10) * .02, places=4)
+        self.assertEqual(len(report['bird']['finish']), 2)
+        # One full lap fits between two passes of that line. It mixes the two periods of the fixture.
+        lap, = metrics['laps']
+        self.assertTrue(LAPS[0] < lap['duration'] < LAPS[1])
+        self.assertEqual(metrics['cars'][0]['laps'], 1)
+        self.assertEqual(report['calibration']['finish'], [])
+
+        save_setup(store, 'local', link, calibration=dict(plane, finish=FINISH))
+        metrics = get(url).json()
+        self.assertEqual(metrics['finish'], dict(placed=True, default=False))
+        self.assertIsNone(stored())
+        self.assertEqual(len(metrics['laps']), 2)
+        for lap, expected in zip(metrics['laps'], LAPS):
+            self.assertAlmostEqual(lap['duration'], expected, delta=.1 / FPS)
+        self.assertFalse(get(f'/videos/{link}/results').json()['finish']['default'])
 
 
 class LiveGoldenTests(unittest.TestCase):

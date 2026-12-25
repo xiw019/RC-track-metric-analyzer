@@ -92,6 +92,22 @@ class ProjectionInputs:
     grid: dict | None = None
 
 
+def reference_pixels(matrix, lens, positions):
+    """Camera pixels on the reference frame of floor positions in metres."""
+    if not positions:
+        return []
+    inverse = np.linalg.inv(matrix)
+    if any(_project(inverse, p) is None for p in positions):
+        raise ValueError('Choose endpoints on the visible track.')
+    pixels = camera_pixels(positions, inverse, lens)
+    # Outside the usable lens area, distortion can fold back onto the image.
+    for requested, point in zip(positions, _rectify(pixels, lens)):
+        floor = _project(matrix, point)
+        if floor is None or math.dist(floor, requested) > .01:
+            raise ValueError('Choose endpoints inside the visible track or use the camera view.')
+    return pixels.tolist()
+
+
 class FloorProjection:
     """Reference image geometry, independent of the replay crop and camera motion."""
     def __init__(self, video, folder, cal, manual_matrix, *, inputs: ProjectionInputs | None = None):
@@ -137,18 +153,7 @@ class FloorProjection:
         self.plane_key = _key([file_key(video), self.reference, self.matrix.tolist(), self.lens])
 
     def reference_pixels(self, positions):
-        if not positions:
-            return []
-        inverse = np.linalg.inv(self.matrix)
-        if any(_project(inverse, p) is None for p in positions):
-            raise ValueError('Choose endpoints on the visible track.')
-        pixels = camera_pixels(positions, inverse, self.lens)
-        # Outside the usable lens area, distortion can fold back onto the image.
-        for requested, point in zip(positions, _rectify(pixels, self.lens)):
-            floor = _project(self.matrix, point)
-            if floor is None or math.dist(floor, requested) > .01:
-                raise ValueError('Choose endpoints inside the visible track or use the camera view.')
-        return pixels.tolist()
+        return reference_pixels(self.matrix, self.lens, positions)
 
 
 class GroundMotion:
@@ -163,6 +168,9 @@ class GroundMotion:
         self.finish = [self.world(p, cal.finish_reference) for p in cal.finish]
         if any(p is None for p in self.finish):
             self.finish = []
+
+    def reference_pixels(self, positions):
+        return reference_pixels(self.matrix, self.lens, positions)
 
     def world(self, point, frame):
         if not 0 <= frame < len(self.ok) or (not self.fixed and not self.ok[frame]):
@@ -282,6 +290,7 @@ class TrackPlane(FloorProjection):
                               planeKey=self.plane_key,
                               gridOrigin=px([0., 0.] if self.grid or self.fit else self.corners[0]),
                               fit=self.fit,
-                              ppm=ppm, finish=[px(p) for p in self.finish], reference=self.reference,
+                              ppm=ppm, finish=[px(p) for p in (output.get('finish') or {}).get('world') or self.finish],
+                              reference=self.reference,
                               aligned=int(self.in_range.sum()), total=len(self.in_range), source=source, fixed=self.ground.fixed,
                               rectified=bool(self.lens), threshold=THRESHOLD)

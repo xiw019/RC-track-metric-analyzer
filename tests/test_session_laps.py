@@ -12,10 +12,10 @@ import cv2
 import numpy as np
 from run_fixture import RunClient, act_as, publish_tracks, save_setup
 
-from src.analysis.timing import Clock, Policy, session_laps
+from src.analysis.timing import Clock, Policy, default_finish, session_laps
 from src.web.api import create_api
 from src.web.measurements import analyse, matrix_for
-from src.web.schemas import Calibration
+from src.web.schemas import Calibration, TimingLine
 
 
 GATE = ((20., 20.), (30., 20.))
@@ -308,3 +308,121 @@ class TimingTests(unittest.TestCase):
                 self.assertEqual(rows[43]['lap_estimated'], '1')
                 self.assertEqual(rows[43]['lap_has_gaps'], '1')
                 self.assertAlmostEqual(float(rows[43]['lap_time_s']), 1.)
+
+
+def stadium(d, straight=240., radius=40.):
+    """An oval with two straights. d is the distance from the start of the top straight."""
+    length = 2 * straight + 2 * math.pi * radius
+    d %= length
+    if d < straight:
+        return 60 + d, 50.
+    d -= straight
+    if d < math.pi * radius:
+        return 300 + radius * math.sin(d / radius), 90 - radius * math.cos(d / radius)
+    d -= math.pi * radius
+    if d < straight:
+        return 300 - d, 130.
+    a = (d - straight) / radius
+    return 60 - radius * math.sin(a), 90 + radius * math.cos(a)
+
+
+def one_straight(d, lane=100., weave=30.):
+    """A 300 px straight along y=300 driven in +x, and a weaving return one lane above it."""
+    straight, radius = 300., lane / 2
+    d %= 2 * straight + math.tau * radius
+    if d < straight:
+        return 50 + d, 300.
+    d -= straight
+    if d < math.pi * radius:
+        return 350 + radius * math.sin(d / radius), 300 - radius + radius * math.cos(d / radius)
+    d -= math.pi * radius
+    if d < straight:
+        return 350 - d, 300 - lane + weave * math.sin(math.tau * 3 * d / straight)
+    a = (d - straight) / radius
+    return 50 - radius * math.sin(a), 300 - radius - radius * math.cos(a)
+
+
+def driven(shape, length, periods, lead=0.):
+    """One row per frame. Each lap slows in the same places, so a lap from any line lasts its period."""
+    rows, start = [], 0
+    for period in periods:
+        for frame in range(period):
+            u = frame / period
+            x, y = shape((u - .04 * math.sin(math.tau * 2 * u) + lead) * length)
+            rows.append(dict(frame=start + frame, observed=True, state='tracked', x=x, y=y,
+                             bbox=[x - 5, y - 5, 10, 10]))
+        start += period
+    return rows
+
+
+class DefaultFinishTests(unittest.TestCase):
+    def choose(self, rows, fps=20):
+        path = [(row['frame'], (row['x'], row['y'])) for row in rows if row['observed']]
+        return default_finish(path, 10, gap=.25 * fps)
+
+    def test_oval_gets_a_line_across_the_entry_of_a_straight_and_keeps_its_lap_times(self):
+        periods = (160, 160, 160, 160)
+        rows = driven(stadium, 480 + 80 * math.pi, periods, lead=.3)
+        chosen = self.choose(rows)
+        (ax, ay), (bx, by) = chosen['line']
+        # The diagonal D of the path is 331 px. The entry lies 0.1 D into a straight, at a right angle to it.
+        self.assertAlmostEqual(ax, bx, delta=.5)
+        self.assertIn(round((ay + by) / 2), (50, 130))
+        entry = ax - 60 if (ay + by) / 2 < 90 else 300 - ax
+        self.assertTrue(20 < entry < 80, entry)
+        # 1.5 car sizes beyond the single driven line on each side, and far from the other straight.
+        self.assertAlmostEqual(abs(ay - by), 30, delta=.5)
+        laps = session_laps(rows, 20, chosen['line'], world=False)
+        self.assertEqual(len(laps), len(periods) - 1)
+        for lap in laps:
+            self.assertAlmostEqual(lap.lap_time * 20, 160, delta=.1)
+            self.assertFalse(lap.estimated)
+
+    def test_the_one_long_straight_wins_and_a_neighbouring_lane_cannot_cross_the_line(self):
+        rows = driven(one_straight, 600 + 100 * math.pi, (200, 200, 200))
+        chosen = self.choose(rows)
+        (ax, ay), (bx, by) = chosen['line']
+        self.assertAlmostEqual(ax, bx, delta=.5)
+        self.assertTrue(50 < ax < 150, ax)
+        # 1.5 car sizes beyond the driven line on each side. The return lane is 70 px away.
+        self.assertEqual([round(ay), round(by)], [285, 315])
+        laps = session_laps(rows, 20, chosen['line'], world=False)
+        self.assertEqual([round(lap.lap_time * 20, 1) for lap in laps], [200., 200.])
+        # Passes one car apart are the same straight, and the line covers all of them.
+        wide = [dict(row, y=row['y'] + 8 * (row['frame'] // 200)) for row in rows]
+        (_, ay), (_, by) = self.choose(wide)['line']
+        self.assertEqual([round(ay), round(by)], [285, 331])
+        # A return lane that weaves 16 to 28 px away stops the line halfway to its nearest pass.
+        near = lambda d: one_straight(d, lane=22., weave=6.)
+        rows = driven(near, 600 + 22 * math.pi, (200, 200, 200))
+        (_, ay), (_, by) = line = self.choose(rows)['line']
+        self.assertEqual(round(by), 315)
+        self.assertTrue(286 <= ay <= 292, ay)
+        self.assertEqual([round(lap.lap_time * 20, 1) for lap in session_laps(rows, 20, line, world=False)],
+                         [200., 200.])
+
+    def test_no_line_without_a_sustained_path(self):
+        rows = driven(stadium, 480 + 80 * math.pi, (160,))
+        self.assertIsNone(self.choose(rows[:12]))
+        # A parked car jitters inside its own size.
+        parked = [dict(row, x=100 + (row['frame'] % 3), y=80.) for row in rows]
+        self.assertIsNone(self.choose(parked))
+        self.assertIsNone(default_finish([], 10, gap=5))
+        # Positions a second apart are separate runs, each too short to judge.
+        self.assertIsNone(self.choose([dict(row, frame=row['frame'] * 20) for row in rows[:60]]))
+
+    def test_recording_without_a_line_is_timed_from_the_default_and_says_so(self):
+        rows = driven(stadium, 480 + 80 * math.pi, (160, 160, 160), lead=.3)
+        raw = dict(video=dict(fps=20), cars=[dict(id=1, samples=rows), dict(id=2, samples=rows[:330])])
+        result = analyse(raw, None)
+        finish = result['finish']
+        self.assertEqual((finish['placed'], finish['default'], finish['world']), (True, True, None))
+        self.assertEqual(finish['line'], self.choose(rows)['line'])
+        self.assertTrue(0 <= finish['frame'] < len(rows))
+        self.assertEqual([len(car['laps']) for car in result['cars']], [2, 1])
+        self.assertEqual(result['cars'][0]['summary']['laps'], 2)
+        # A line from the driver always replaces it.
+        drawn = analyse(raw, None, timing=TimingLine(finish=[(200, 30), (200, 70)]))
+        self.assertEqual(drawn['finish'], dict(placed=True, default=False, line=[(200, 30), (200, 70)],
+                                              frame=0, world=None))
+        self.assertEqual(len(drawn['cars'][0]['laps']), 2)

@@ -29,6 +29,8 @@ class Measured:
     laps: list[tuple]
     summaries: list[tuple[str, int]]
     length: float | None
+    # The finish line the system chose, as analyse reports it. None when the driver placed one.
+    finish: dict | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,7 +58,7 @@ def _measured(result) -> Measured:
             laps.append((car['id'], lap['lap_number'], lap['end_time'], lap['lap_time'], lap['start_time'],
                          bool(lap.get('estimated')), lap['missing_frames'], split and json.dumps(split['sectors'])))
     return Measured(laps, [(json.dumps(car['summary']), car['id']) for car in result['cars']],
-                    result['chrono'].get('length'))
+                    result['chrono'].get('length'), result['finish'] if result['finish']['default'] else None)
 
 
 def _write_laps(db, analysis: str, setup: str, measured: Measured) -> None:
@@ -64,7 +66,8 @@ def _write_laps(db, analysis: str, setup: str, measured: Measured) -> None:
     db.executemany('INSERT INTO lap VALUES(?,?,?,?,?,?,?,?,?)', [(analysis, *lap) for lap in measured.laps])
     db.executemany('UPDATE analysis_track SET summary=? WHERE analysis=? AND track=?',
                    [(summary, analysis, track) for summary, track in measured.summaries])
-    db.execute('UPDATE analysis SET laps_setup=?, length=? WHERE id=?', (setup, measured.length, analysis))
+    db.execute('UPDATE analysis SET laps_setup=?, length=?, finish=? WHERE id=?',
+               (setup, measured.length, measured.finish and json.dumps(measured.finish), analysis))
 
 
 def saved_cars(db, analyses: list[str]) -> dict[str, list[dict]]:

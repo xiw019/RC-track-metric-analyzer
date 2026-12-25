@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import math
 
 import cv2
 import numpy as np
 
 from ..analysis import metrics
-from ..analysis.timing import session_laps
+from ..analysis.timing import default_finish, session_laps
 from ..core.bird import GroundMotion, TrackPlane
 from .schemas import Calibration, TimingLine
 
@@ -51,9 +52,35 @@ def measure_samples(samples, fps, cal: Calibration | None, plane=None):
     return metrics.measure(samples, fps, _projector(cal, plane), cal is not None)
 
 
+def _default_finish(cars, fps, world):
+    """The line the system chooses when the driver placed none, on the car with the most positions."""
+    def measured(car):
+        return [row for row in car['samples'] if row['observed'] and (not world or row.get('world') is not None)]
+    rows = max(map(measured, cars), key=len, default=[])
+    boxes = [max(row['bbox'][2:]) for row in rows if row.get('bbox')]
+    if len(rows) < 2 or not boxes:
+        return None
+    size = float(np.median(boxes))
+    if world:
+        # Metres per pixel along the path turn the size of the box into metres.
+        steps = [(math.dist(a['world'], b['world']), math.dist((a['x'], a['y']), (b['x'], b['y'])))
+                 for a, b in zip(rows, rows[1:])]
+        scale = [metres / pixels for metres, pixels in steps if pixels > 1]
+        if not scale:
+            return None
+        size *= float(np.median(scale))
+    path = [(row['frame'], row['world'] if world else (row['x'], row['y'])) for row in rows]
+    return default_finish(path, size, gap=max(1., .25 * fps))
+
+
 def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | GroundMotion | None = None,
             *, timing: TimingLine | None = None) -> dict:
-    """Compute speed and distance from contiguous observations only."""
+    """Compute speed and distance from contiguous observations only.
+
+    output['finish'] names the line that timed the laps. line is in camera pixels on
+    frame, world in floor metres when a plane measured the laps. When the driver
+    placed none, the system chooses one with timing.default_finish and default is true.
+    """
     # Copy the records we annotate. A failed projection can retry on the raw samples.
     output = dict(result, cars=[dict(car, samples=[row.copy() for row in car['samples']])
                                 for car in result['cars']])
@@ -68,10 +95,26 @@ def analyse(result: dict, cal: Calibration | None, plane: TrackPlane | GroundMot
         distance = metrics.measure(car['samples'], fps, project, cal is not None)
         if cal:
             distances[car['id']] = distance
-        laps = []
         metrics.acceleration(car['samples'], fps)
-        if len(finish) == 2:
-            laps = session_laps(car['samples'], fps, finish, world=plane is not None)
+    drawn = bool(line and len(line.finish) == 2)
+    output['finish'] = dict(placed=drawn, default=False, line=list(line.finish) if drawn else None,
+                            frame=line.finish_reference if drawn else None,
+                            world=list(finish) if plane and len(finish) == 2 else None)
+    chosen = None if drawn else _default_finish(output['cars'], fps, plane is not None)
+    if chosen:
+        finish = chosen['line']
+        pixels = finish
+        if plane:
+            try:
+                pixels = plane.reference_pixels(finish)
+            except (ValueError, np.linalg.LinAlgError, cv2.error):
+                # The overhead view can still show a line that the camera view cannot.
+                pixels = None
+        output['finish'] = dict(placed=True, default=True, line=pixels,
+                                frame=(cal.reference if plane else round(chosen['at'])) if pixels else None,
+                                world=finish if plane else None)
+    for car in output['cars']:
+        laps = session_laps(car['samples'], fps, finish, world=plane is not None) if len(finish) == 2 else []
         car['laps'] = [asdict(lap) for lap in laps]
     output['chrono'] = metrics.analyse_race(output['cars'], fps, distances)
     for car in output['cars']:

@@ -32,11 +32,12 @@ def install(db):
         id TEXT NOT NULL PRIMARY KEY,
         source TEXT NOT NULL UNIQUE REFERENCES recording_views(id) ON DELETE CASCADE,
         fps REAL NOT NULL, laps_setup INTEGER, edits INTEGER NOT NULL DEFAULT 0,
-        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, length REAL)''')
+        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, length REAL, finish TEXT)''')
     # Rows keep the order of the samples file. first and last bound the observed
     # frames. alias is a display override. summary is the JSON of metrics.car_summary,
     # written with the laps. length on the analysis is the lap length in metres that
-    # the sectors divide, when laps could be aligned by distance.
+    # the sectors divide, when laps could be aligned by distance. finish on the analysis
+    # is the JSON of the line the system chose because the setup had none, else NULL.
     db.execute('''CREATE TABLE analysis_track (
         analysis TEXT NOT NULL REFERENCES analysis(id) ON DELETE CASCADE, track INTEGER NOT NULL,
         name TEXT, alias TEXT, first INTEGER, last INTEGER, summary TEXT,

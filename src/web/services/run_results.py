@@ -14,7 +14,7 @@ from .vehicle_shells import Shells
 
 def _published(db, links):
     """The current analysis and setup revision of each tracked link, in the caller's snapshot."""
-    rows = db.execute("""SELECT a.source, COALESCE(s.revision, 0), a.id, a.fps, a.laps_setup, a.edits, a.length
+    rows = db.execute("""SELECT a.source, COALESCE(s.revision, 0), a.id, a.fps, a.laps_setup, a.edits, a.length, a.finish
         FROM analysis a LEFT JOIN setup s ON s.source=a.source
         WHERE a.source IN (SELECT value FROM json_each(?))""", (json.dumps([link.link.id for link in links]),))
     return {source: (Analysis(*row), setup) for source, setup, *row in rows}
@@ -177,9 +177,12 @@ def _live_state(db, run):
 def _recorded_state(db, link, analysis):
     setup = read_setup(db, link)
     cal, line = setup.calibration, setup.line
+    # The laps were measured at this setup revision, so a stored line means the setup has none.
+    chosen = analysis.finish is not None
     return dict(open=False, calibrated=cal is not None,
                 track_detected=bool(cal and cal.drive_mask and cal.drive_mask.outer),
-                finish=dict(placed=bool(line and line.finish), default=False), lap_length=analysis.length)
+                finish=dict(placed=chosen or bool(line and line.finish), default=chosen),
+                lap_length=analysis.length)
 
 
 def _read_metrics(workspace, db, session, run, source):

@@ -12,6 +12,8 @@ from dataclasses import dataclass
 import math
 from typing import Any, List
 
+import numpy as np
+
 
 class FinishLine:
     def __init__(self, a, b):
@@ -255,3 +257,104 @@ def session_laps(samples, fps, finish, *, world: bool, policy: Policy | None = N
             end_estimated=end.estimated,
         ))
     return laps
+
+
+STRAIGHT = math.radians(12)   # Largest bend between the two half windows of a straight.
+WINDOW = .1                   # Half window, as a share of the diagonal of the path's bounding box.
+SPACING = 1 / 256             # Distance between resampled points, as the same share.
+MARGIN = 1.5                  # Car sizes added beyond the outermost pass on each side.
+
+
+def default_finish(path, car, *, gap):
+    """Choose a finish line for a driver who placed none: across the entry of the longest straight.
+
+    path lists (time, (x, y)) of the measured positions of one car in driving order,
+    in any one coordinate system. car is the size of the car in the same units and
+    gap the longest step in time between two positions of one continuous run.
+
+    Let D be the diagonal of the bounding box of the path. Each continuous run is
+    resampled every D/256 along its length. The bend at a point is the angle between
+    the chord that arrives over the previous 0.1 D and the chord that leaves over
+    the next 0.1 D. A straight is a maximal run of points whose bend is at most 12
+    degrees. The longest straight wins, then the lower mean bend, then the earlier
+    one. Without any straight the single point of lowest bend stands in. The entry
+    lies 0.1 D after the first point of the straight in the driving direction, or
+    in the middle of a straight shorter than 0.2 D, so the corner that leads onto
+    the straight is behind it.
+
+    The line passes through the entry at a right angle to the chord over the next
+    0.1 D. On each side it
+    reaches 1.5 car sizes beyond the outermost pass of this car through that part of
+    the track in the same direction, and never more than halfway to any other pass,
+    so a neighbouring lane cannot cross it.
+
+    Return dict(line=[a, b], at=time of the entry) or None when the path moves less
+    than six car sizes or has no continuous run of 0.2 D.
+    """
+    runs, run = [], []
+    for at, point in path:
+        if run and not 0 < at - run[-1][0] <= gap:
+            runs.append(run)
+            run = []
+        run.append((at, point[0], point[1]))
+    runs.append(run)
+    points = np.array([row[1:] for run in runs for row in run], float).reshape(-1, 2)
+    if len(points) < 2 or not car > 0:
+        return None
+    extent = float(np.hypot(*(points.max(0) - points.min(0))))
+    if not extent >= 6 * car:
+        return None
+    spacing, half = extent * SPACING, round(WINDOW / SPACING)
+    best = None
+    for run in runs:
+        rows = np.array(run, float)
+        arc = np.r_[0, np.cumsum(np.hypot(*np.diff(rows[:, 1:], axis=0).T))]
+        moved = np.r_[True, np.diff(arc) > 0]
+        rows, arc = rows[moved], arc[moved]
+        grid = np.arange(0, arc[-1], spacing)
+        if len(grid) <= 2 * half:
+            continue
+        at, x, y = (np.interp(grid, arc, rows[:, k]) for k in range(3))
+        xy = np.stack([x, y], 1)
+        arrive, leave = xy[half:-half] - xy[:-2 * half], xy[2 * half:] - xy[half:-half]
+        bend = np.abs(np.arctan2(arrive[:, 0] * leave[:, 1] - arrive[:, 1] * leave[:, 0], (arrive * leave).sum(1)))
+        edges = np.flatnonzero(np.diff(np.r_[0, (bend <= STRAIGHT).astype(int), 0]))
+        spans = list(zip(edges[::2], edges[1::2])) or [(int(bend.argmin()), int(bend.argmin()) + 1)]
+        for first, end in spans:
+            straight = bend[first] <= STRAIGHT
+            rank = (straight, end - first if straight else 0, -float(bend[first:end].mean()))
+            if best is None or rank > best[0]:
+                # Step past the corner: by one half window, or to the middle of a shorter straight.
+                step = min(half, (end - first - 1) // 2)
+                entry = first + step
+                heading = leave[entry] if step else arrive[entry] + leave[entry]
+                best = rank, xy[entry + half], heading, float(at[entry + half])
+    if best is None:
+        return None
+    _, entry, heading, at = best
+    heading = heading / np.hypot(*heading)
+    normal = np.array([-heading[1], heading[0]])
+    # Where every step of the path meets the endless line through the entry.
+    ahead = np.concatenate([(np.array(run, float)[:, 1:] - entry) @ heading for run in runs])
+    aside = np.concatenate([(np.array(run, float)[:, 1:] - entry) @ normal for run in runs])
+    joined = np.concatenate([np.r_[np.ones(len(run) - 1, bool), False] for run in runs])
+    index = np.flatnonzero(joined[:-1] & (ahead[:-1] * ahead[1:] <= 0) & (ahead[:-1] != ahead[1:]))
+    share = ahead[index] / (ahead[index] - ahead[index + 1])
+    offset = aside[index] + share * (aside[index + 1] - aside[index])
+    forward = ahead[index + 1] > ahead[index]
+    reach = []
+    for side in (-1, 1):
+        passes = np.sort(side * offset[forward & (side * offset >= 0)])
+        others = side * offset[~forward & (side * offset > 0)]
+        outer = 0.
+        for value in passes:
+            # Passes of this straight lie within one car size of each other.
+            if value - outer > car:
+                others = np.r_[others, value]
+                break
+            outer = value
+        limit = outer + MARGIN * car
+        if len(others):
+            limit = min(limit, (outer + float(others.min())) / 2)
+        reach.append(side * limit)
+    return dict(line=[(entry + reach[0] * normal).tolist(), (entry + reach[1] * normal).tolist()], at=at)

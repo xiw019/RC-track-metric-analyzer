@@ -89,7 +89,7 @@ class ServiceTests(unittest.TestCase):
             with catalogue.transaction(write=True) as db:
                 db.execute(f"CREATE TRIGGER stop {failure} BEGIN SELECT RAISE(ABORT, 'stopped'); END")
             with patch('src.web.services.result_service._measured',
-                       return_value=Measured([(1, 1, 2., 1., 1., False, 0, None)], [], None)), \
+                       return_value=Measured([(1, 1, 2., 1., 1., False, 0, None)], [], None, None)), \
                     self.assertRaises(CatalogueUnavailable):
                 publish_tracks(self.store, 'driver', key, tracks)
             with catalogue.transaction(write=True) as db:
