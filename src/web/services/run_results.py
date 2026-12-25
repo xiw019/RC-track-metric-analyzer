@@ -157,16 +157,13 @@ def standings(workspace, session):
         assignments = assigned_vehicles(db, session, scopes)
         live = [run for run, result in selected.items() if result['kind'] == 'live']
         journal = _live_cars(db, workspace, session, live)
-        cars = saved_cars(db, [analysis for _, _, analysis in scopes])
+        cars = saved_cars(db, [analysis for _, _, analysis in scopes], timed=True)
         for run, result in selected.items():
             link = result['id']
             if link == 'live':
                 entries.extend(journal.get(run, ()))
                 continue
             analysis = index[link][0].id
-            for car in cars[analysis]:
-                # The standings list only laps with a time, as a Live Run does.
-                car['laps'] = [lap for lap in car['laps'] if lap['duration'] is not None]
             entries.extend(_recorded_cars(run, link, analysis, cars[analysis], assignments.get(link, {})))
     by_run = {run: vehicle_summaries(list(rows)) for run, rows in groupby(entries, key=lambda row: row['run'])}
     return dict(session_id=session, entries=entries, vehicles=vehicle_summaries(entries), run_vehicles=by_run,
