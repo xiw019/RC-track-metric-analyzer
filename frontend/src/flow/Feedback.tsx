@@ -8,7 +8,7 @@ export function FeedbackBanner({ message, warning, dismiss }: BannerProps) {
   if (!message) return null;
   const Icon = warning ? AlertCircle : CheckCircle2;
   return (
-    <div className={warning ? "banner warn" : "banner"} role={warning ? "alert" : "status"}>
+    <div className={warning ? "banner warn" : "banner"} role={warning ? "alert" : "status"} data-notice="">
       <Icon size={17} />
       {message}
       <button type="button" aria-label="Dismiss" onClick={dismiss}>
@@ -18,7 +18,7 @@ export function FeedbackBanner({ message, warning, dismiss }: BannerProps) {
   );
 }
 
-type Notice = { message: string; warning?: boolean };
+type Notice = { message: string; warning?: boolean; report?: boolean };
 
 export function useEditorFeedback(initial: EditorState) {
   const [error, setError] = useState("");
@@ -47,6 +47,8 @@ export function useEditorFeedback(initial: EditorState) {
   return {
     clear, fail: setError, clearError: () => setError(""),
     notify: (message: string) => setNotice({ message }),
-    banner, reportBanner: notice?.warning ? banner : null,
+    /** Also shown over an open report. */
+    notifyReport: (message: string) => setNotice({ message, report: true }),
+    banner, reportBanner: notice?.warning || notice?.report ? banner : null,
   };
 }

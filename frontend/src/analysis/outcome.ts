@@ -1,4 +1,13 @@
-import type { Result } from "../types";
+import type { Result, ResultCar } from "../types";
+
+const missed = (cars: ResultCar[]) =>
+  cars.reduce((total, car) => total + car.samples.filter((s) => !s.observed).length, 0);
+
+/** Compare the measured frames, because the recovery passes count overlapping attempts. */
+export function gapScanNotice(before: Result, after: Result) {
+  const total = missed(before.cars);
+  return `Gap scan finished. Recovered ${total - missed(after.cars)} of ${total} missed frames.`;
+}
 
 function recoverySummary(res: Result) {
   const hits = res.recovery;

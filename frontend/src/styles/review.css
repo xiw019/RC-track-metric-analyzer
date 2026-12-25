@@ -52,6 +52,7 @@
   left: 50%;
   transform: translateX(-50%);
   z-index: 2500;
+  backdrop-filter: blur(12px);
 }
 /* Keep the Run switcher and the way back reachable under a lasting notice. */
 .shell:has(> [data-analysis-desk]) > .trackNotice {
@@ -59,4 +60,4 @@
   bottom: 150px;
   width: min(620px, calc(100vw - 24px));
 }
-.shell:has(> [role="status"]) [data-analysis-desk] { pointer-events: none; }
+.shell:has(> [role="status"]:not([data-notice])) [data-analysis-desk] { pointer-events: none; }

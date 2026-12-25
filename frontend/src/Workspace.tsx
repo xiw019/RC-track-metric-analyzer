@@ -1,6 +1,6 @@
 import { useExclusive } from "./useExclusive";
 import { useEditorFeedback } from "./flow/Feedback";
-import { trackingNotice } from "./analysis/outcome";
+import { gapScanNotice, trackingNotice } from "./analysis/outcome";
 import { analysisControls } from "./analysis/engine";
 import { useRecordingPlayback } from "./replay/useRecordingPlayback";
 import { calibrationFrame, type Mode } from "./flow/navigation";
@@ -118,6 +118,8 @@ export default function Workspace({
     complete: showCompleted,
     conflict: invalidate,
   });
+  const scanningGaps = useRef(false);
+  const cutTrack = useMemo(() => !!result && limitsCutTrack(result), [result]);
   const receipt = typeof stale === "object" ? stale : null;
   const reportIssue = typeof stale === "string" ? stale : receipt && "failed";
   const reportStale = !!reportIssue;
@@ -245,7 +247,8 @@ export default function Workspace({
     openAnalysis();
     draft.restore(res);
     clearScan();
-    feedback.notify(trackingNotice(res));
+    if (scanningGaps.current && result) feedback.notifyReport(gapScanNotice(result, res));
+    else feedback.notify(trackingNotice(res));
   }
   // A skipped write must never be mistaken for a successful dialog save.
   async function saveDialog(action: () => Promise<void>) {
@@ -375,6 +378,7 @@ export default function Workspace({
   }
   function startJob(action: TrackingAction) {
     if (locked || !controls.ready || (action === "recover" && !controls.canRecover)) return;
+    scanningGaps.current = action === "recover";
     return task(() => submit(action, {
       analysis: controls.engine, learnAppearance: settings.options.learn_appearance,
       ...draft.inputs, result, savedEnd,

@@ -76,6 +76,7 @@ const patterns: [RegExp, string][] = [
     "从 F$1 继续追踪至 F$2？将保留此前的帧。",
   ],
   [/^Tracking (\d+) \/ (\d+) frames(.*)$/, "正在追踪 $1 / $2 帧$3"],
+  [/^Gap scan finished\. Recovered (\d+) of (\d+) missed frames\.$/, "缺口检查完成，$2 个丢失帧中补回了 $1 个。"],
   [/^(\d+) points$/, "$1 个点"],
   [/^Redraw box for (.+)$/, "重新框选 $1"],
   [/^Rename (.+)$/, "修改车名 $1"],
