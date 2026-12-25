@@ -42,6 +42,7 @@ export function analysisControls(
     engine, ready,
     // Explicit car search remains available when automatic recovery is off.
     canFind: ready && !!info?.rf_detr,
+    finderMissing: !!info && !info.rf_detr,
     canRecover: ready && (engine.rf_detr || engine.bidirectional),
   };
 }

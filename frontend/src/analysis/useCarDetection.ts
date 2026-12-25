@@ -98,6 +98,7 @@ export function useCarDetection({
       finding: pending?.kind === "find",
       pending: !!pending,
       findCars: canFind ? findCars : undefined,
+      missing: controls.finderMissing,
     },
     checkSuggestion,
     locked,

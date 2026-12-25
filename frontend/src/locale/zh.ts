@@ -792,6 +792,8 @@ export const zh: Readonly<Record<string, string>> = {
   "When a car goes behind a barrier or bridge":
     "车辆经过围栏或桥下时尝试找回。",
   "The car finder is not installed in this copy": "此版本未安装车辆检测器。",
+  "The car finder is not installed. Click each car in the picture to pick it.":
+    "未安装车辆检测器。请在画面中逐一点选车辆。",
   "Follow each gap forward and backward. Takes longer.":
     "从前后两个方向补跟，耗时稍长。",
   "Learns how your cars look in this clip. Takes longer.":
