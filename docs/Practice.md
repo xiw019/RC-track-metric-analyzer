@@ -11,10 +11,10 @@ The illustrations use White and Red. The separate race example uses Green and Re
 Live timing on Windows is experimental. Use a powerful computer and test the setup with one car. Live detection runs on the CPU. A dedicated GPU with CUDA helps supported offline tracking. Slow input or processing can miss crossings.
 
 1. Open a Session and choose **Live run**. You can also use **New run** or **Live camera**. Select **All cars** for automatic admission or **Selected cars only** to time cars you click. **Automatic · data only** is the default and saves no pictures. **Automatic · timing and car photos** keeps one representative crop per Stint when available. Choose driving clips or all video to keep footage as well. Leave the name blank for the next numbered Run.
-2. Read the warning and confirm. **Open camera** creates the Run and previews the picture. Secure the camera above the entire circuit. Press **Start track detection** when the 50 cm seams are visible. For a preview without a Run, choose **Manual recording** instead.
-3. Check the metric reference beside the moving picture. Draw **Track area** if necessary. Click both ends of the **Finish line** across one lane if prompted. When the same Windows camera sees the same view, Studio can reuse a saved finish. With no grid, mark the area and finish manually. Unscaled timing has no physical speed.
+2. Read the warning and confirm. **Open camera** creates the Run and previews the picture. Secure the camera above the entire circuit with the 50 cm seams visible. Studio recognizes the track from the first usable picture. For a preview without a Run, choose **Manual recording** instead.
+3. Check the metric reference beside the moving picture. Draw **Track area** if necessary. Click both ends of the **Finish line** across one lane if prompted. When the same Windows camera sees the same view, Studio can reuse a saved finish. If **Track not recognized** appears, choose **Try again** after moving the camera or **Set up track manually** to mark the area and finish. Lap times and lap counts still work. The overhead map, speed, distance, acceleration and G-force need a recognized track.
 4. Watch **Overview** as cars arrive and leave. In selection mode, click a highlighted car in either view or use its numbered button. Timing starts at the first valid crossing after admission. Select again after a departure or identity loss. In **Lap Analysis**, choose up to six completed laps while timing continues. Compare speed by elapsed time. Overlay paths only from the same view.
-5. A sustained change to a detected view pauses timing. Detect the track again and check the finish. Previous laps remain in the Run. A manual setup without a detected map needs your supervision.
+5. A sustained change to a detected view pauses timing. Choose **Try again** and check the finish. Previous laps remain in the Run. A manual setup without a detected map needs your supervision.
 6. Choose **End run**. Inspect the results or return to the Run list and choose **Run data** later. The same view opens from a tracked recording. Use **Practice history** for identity corrections. A Stint covers one car's attendance in the Run.
 
 **Timing board (development build).** Once automatic timing starts, choose **Timing board** for large lap times. Each card covers the current Stint. **Check identity** flags an uncertain assignment. **Out of view** means the car was missing in the latest picture. Only a closed absence appears in **Recent exits**. A returning car can appear there more than once. Choose **Back to camera** or press Escape to pick another car. You can end the Run from either view.
@@ -63,9 +63,9 @@ Check the numbers after close passes, long gaps or camera movement. Similar pain
 
 ### Reuse a finish in Live Run
 
-After you draw a valid finish or confirm a projected one, Studio remembers it for that camera. Start detection on the next Run. Leave **Reuse saved finish if the view matches** checked to use the line after the camera view is verified. Clear the checkbox before detection to draw a replacement. The replacement becomes the default once timing starts. If the track area is missing, draw it before timing can begin.
+After you draw a valid finish or confirm a projected one, Studio remembers it for that camera. The next Run recognizes the track by itself and uses the line once the camera view is verified. To draw a replacement, clear **Reuse saved finish if the view matches** and choose **Detect again**. The replacement becomes the default once timing starts. If the track area is missing, draw it before timing can begin.
 
-Sessions pinned to the same map revision share their latest confirmed line for each camera. Without a pinned revision, the default belongs only to the current Session. Changing the angle requires checking the proposed alignment or drawing a new line. After a lost view, start detection again.
+Sessions pinned to the same map revision share their latest confirmed line for each camera. Without a pinned revision, the default belongs only to the current Session. Changing the angle requires checking the proposed alignment or drawing a new line. After a lost view, choose **Try again**.
 
 ## Recognize a track
 
@@ -108,7 +108,7 @@ The illustrations show Studio 0.4.7. In Mac 0.4.8, select **Choose a race video*
 
 In the guide, drag the blue ring onto the amber cross. You can also select the ring with the keyboard and press Enter. Switch from **Camera** to **Overhead**. The same tile looks smaller in the distance in the camera view and square in the overhead view.
 
-On a new import, wait for **RCP Tile Detection**. To revisit the map from analysis, open **Track setup**. Compare a nearby tile and a distant one against the grid. If a square covers two tiles, the speed scale will be wrong even if the grid lines look straight.
+A new import starts **RCP Tile Detection** by itself, once. If **Track not recognized** appears, mark the track below or choose **Try again**. A saved calibration is never scanned again or replaced when you reopen the recording. To revisit the map from analysis, open **Track setup**. Compare a nearby tile and a distant one against the grid. If a square covers two tiles, the speed scale will be wrong even if the grid lines look straight.
 
 * **Good fit.** Choose **Looks right, choose cars**.
 * **One point misses a seam.** Choose **Adjust the grid**. Drag the point to the crossing. Press Esc during a drag to cancel it. Review the fit and save.

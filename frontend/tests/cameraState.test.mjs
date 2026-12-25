@@ -9,6 +9,8 @@ import {
   isPreview,
   emptyBoard,
   setupHint,
+  awaitsDetection,
+  trackState,
 } from "../src/live/cameraState.ts";
 
 const live = { state: "live", cars: [], area: [], finish: [] };
@@ -115,4 +117,27 @@ test("disk budget distinguishes zero, unknown, and small positive values", () =>
   assert.equal(freeSpace(4096), "<1 MB");
   assert.equal(freeSpace(12500000), "12 MB");
   assert.equal(freeSpace(3120000000), "3.1 GB");
+});
+
+test("automatic timing scans a bare view once and reports one track state", () => {
+  const bare = { ...live, automatic: true, tracking: false };
+  assert.equal(awaitsDetection(bare), true);
+  assert.equal(trackState(bare), "recognizing");
+  // A manual capture, a result, drawn marks or running timing never start a scan.
+  for (const override of [
+    { automatic: false },
+    { track: { state: "missing" } },
+    { track: { state: "lost" } },
+    { track: { state: "ready" } },
+    { area: [[0, 0], [9, 0], [9, 9]] },
+    { finish: [[0, 0], [9, 9]] },
+    { tracking: true },
+  ])
+    assert.equal(awaitsDetection({ ...bare, ...override }), false);
+  assert.equal(trackState({ ...bare, track: { state: "scanning" } }), "recognizing");
+  assert.equal(trackState({ ...bare, track: { state: "ready" } }), "recognized");
+  for (const state of ["missing", "lost"])
+    assert.equal(trackState({ ...bare, track: { state } }), "missing");
+  // Timing on hand-drawn marks stays limited until a track is recognized.
+  assert.equal(trackState({ ...bare, tracking: true, finish: [[0, 0], [9, 9]] }), "missing");
 });
