@@ -21,6 +21,10 @@ from .vehicle_directory import add_entry
 log = logging.getLogger(__name__)
 
 
+def _document(projection):
+    return json.dumps(projection) if projection else None
+
+
 class PracticeStore:
     """One capture writer per desktop library. All times use the input clock."""
 
@@ -155,14 +159,14 @@ class PracticeStore:
                         WHERE s.run=? AND a.vehicle=? AND (s.reason IS NULL OR s.seen>=?)""",
                               (run, car, at)).fetchone():
                     raise Conflict('This car was already on track at that time.')
-            db.execute('INSERT INTO stints VALUES(?,?,?,?,?,NULL,NULL)', (stint, run, at, at, json.dumps(profile)))
+            db.execute("""INSERT INTO stints(id, run, started, seen, profile, projection, shell)
+                VALUES(?,?,?,?,?,?,(SELECT COALESCE(MAX(event), 0) FROM vehicle_shells))""",
+                       (stint, run, at, at, json.dumps(profile), _document(self.projection)))
             assignments.record(db, self.session, stint, assignments.Decision(car, review=method == 'review'))
-            identity.add_track(db, stint, at, method, profile)
-            if self.projection:
-                db.execute('INSERT INTO live_geometry VALUES(?,?)', (stint, json.dumps(self.projection)))
+            identity.add_segment(db, stint, at, method)
         return stint, vehicle
 
-    def resume(self, stint, at, profile):
+    def resume(self, stint, at):
         """Add a boundary only after all earlier observations are committed."""
         self.flush()
         with self.catalogue.transaction(write=True) as db:
@@ -170,7 +174,7 @@ class PracticeStore:
                     WHERE s.id=? AND s.reason IS NULL AND r.session=? AND s.seen<?""",
                     (stint, self.session, at)).fetchone():
                 raise Conflict('This Stint cannot accept another observation track.')
-            identity.add_track(db, stint, at, 'resume', profile)
+            identity.add_segment(db, stint, at, 'resume')
             db.execute('UPDATE stints SET seen=? WHERE id=?', (at, stint))
 
     def retime(self, finish, projection):
@@ -182,13 +186,13 @@ class PracticeStore:
         timed = {}
         with self.catalogue.transaction(write=True) as db:
             view = projection and projection['id']
-            stints = db.execute("""SELECT s.id FROM stints s LEFT JOIN live_geometry g ON g.stint=s.id
-                WHERE s.run=? AND json_extract(g.projection, '$.id') IS ?""", (self.run.id, view)).fetchall()
+            stints = db.execute("""SELECT id FROM stints
+                WHERE run=? AND json_extract(projection, '$.id') IS ?""", (self.run.id, view)).fetchall()
             for stint, in stints:
                 clock, laps = Clock(finish, LIVE), []
                 # A resumed car never continues the lap from before its absence.
                 resumed = [row[0] for row in db.execute(
-                    'SELECT started FROM practice_tracks WHERE stint=? ORDER BY started DESC', (stint,))][:-1]
+                    'SELECT started FROM stint_segments WHERE stint=? ORDER BY started DESC', (stint,))][:-1]
                 for at, x, y in db.execute("""SELECT at, x+width/2, y+height/2 FROM positions
                         WHERE stint=? ORDER BY at""", (stint,)):
                     restart = False
@@ -199,10 +203,9 @@ class PracticeStore:
                     if lap and lap.whole:
                         laps.append(lap)
                 db.execute('DELETE FROM passages WHERE stint=?', (stint,))
-                db.execute('UPDATE stints SET summary=NULL WHERE id=?', (stint,))
+                db.execute('UPDATE stints SET summary=NULL, projection=? WHERE id=?', (_document(projection), stint))
                 if laps:
                     save_laps(db, [(stint, n, lap.at, lap.duration) for n, lap in enumerate(laps, 1)])
-                db.execute('UPDATE live_geometry SET projection=? WHERE stint=?', (json.dumps(projection), stint))
                 timed[stint] = clock, laps
         self.projection = projection
         return timed

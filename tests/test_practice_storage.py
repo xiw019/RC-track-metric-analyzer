@@ -74,7 +74,7 @@ class PracticeStorageTests(unittest.TestCase):
     def test_history_uses_one_snapshot_and_bounded_queries(self):
         self.store.prepare()
         run, first, number = timed_run.admit(self.store, None, 0, review=True)
-        self.store.resume(first, 2, None)
+        self.store.resume(first, 2)
         self.store.flush(leaving=[first], reason='absent')
         library = VehicleLibrary(self.workspace, self.key)
         vehicle = read_history(self.store)[0]['vehicle_id']
@@ -82,10 +82,10 @@ class PracticeStorageTests(unittest.TestCase):
         assign_stint(library, first, 'new', 1)
         ids = [f'{i:024x}' for i in reversed(range(501))]
         with self.catalogue.transaction(write=True) as db:
-            db.executemany("INSERT INTO stints VALUES(?,?,3,23,'null','absent',NULL)", ((key, run) for key in ids))
+            db.executemany("INSERT INTO stints(id, run, started, seen, profile, reason) VALUES(?,?,3,23,'null','absent')", ((key, run) for key in ids))
             for key in ids:
                 assignments.record(db, self.key, key, assignments.Decision(vehicle, review=False))
-                practice_identity.add_track(db, key, 3, 'recall', None)
+                practice_identity.add_segment(db, key, 3, 'recall')
             db.executemany('INSERT INTO passages VALUES(?,?,?,10)',
                            ((key, lap, 3 + 10 * lap) for key in ids for lap in (2, 1)))
         self.store.prepare()

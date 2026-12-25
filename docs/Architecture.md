@@ -226,7 +226,7 @@ See [Vehicle identity and streaming storage](IdentityStorage.md) for the current
 
 ## Session and Run ownership
 
-The first catalogue write installs [the complete schema](../src/web/services/catalogue_schema.py) in one transaction in `run-library-v7.sqlite3`. Recording-first and Live-first visits use the same identity directory, timing tables and visible parent keys. A failed bootstrap can retry. Opening a library recovers interrupted capture separately. No previous experimental catalogue is read or migrated. Keep the original libraries and media for rollback. The v5 file adds the setup, analysis and lap tables. The v7 file replaces three assignment and feedback tables with one log. A v4 library and its `studio` files are left untouched and unread.
+The first catalogue write installs [the complete schema](../src/web/services/catalogue_schema.py) in one transaction in `run-library-v8.sqlite3`. Recording-first and Live-first visits use the same identity directory, timing tables and visible parent keys. A failed bootstrap can retry. Opening a library recovers interrupted capture separately. No previous experimental catalogue is read or migrated. Keep the original libraries and media for rollback. A schema change starts a new file name, and older files stay untouched and unread.
 
 A Session save cannot drop a Run or detach a recording by omission. Only explicit Trash changes Run visibility. A stale version or incomplete tree rolls back the whole transaction. Hiding a Session also hides the original Run evidence from photo learning and standings. Restoration keeps independently hidden children hidden.
 
@@ -263,21 +263,21 @@ Calibration, boundary detection and report measurement keep the resolved recordi
 
 ### Editing the setup of a Run source
 
-Each recording link owns its camera geometry, timing line and limits. Two Runs can use the same file and still have different setups. The [recording store](../src/web/services/recording_store.py) versions the link and its calibration, timing, lens and preset grid files together. A new link already has a version before the first mark. Track samples, names and rendered overhead views are outside that version.
+Each recording link owns its camera geometry, timing line and limits. Two Runs can use the same file and still have different setups. The [recording store](../src/web/services/recording_store.py) versions the link and its calibration, timing and lens together. A new link already has a version before the first mark. Track samples, names and rendered overhead views are outside that version.
 
-Read `X-RC-Setup` with the video metadata. Send it when saving calibration, a camera or overhead finish line, track limits or a lens. The response pairs the saved value with its new version under the same lock. Linked writes with a stale or missing version return HTTP 409 and `X-RC-Conflict: setup`. Keep the dialog open so the driver can see the rejected change. Reopen the Run to review the latest setup. An optional limits check that loses a race returns null without a new version.
+Read `X-RC-Setup` with the video metadata. Send it when saving calibration, a camera or overhead finish line, track limits or a lens. The response pairs the saved value with its new version under the same lock. Linked writes with a stale or missing version return HTTP 409 and `X-RC-Conflict: setup`. Keep the dialog open so the driver can see the rejected change. Reopen the Run to review the latest setup.
 
-[CalibrationEdits](../src/web/services/calibration_edits.py) coordinates detection for one Studio process. Two background readers of the same setup can share the work. Detection and lens fitting run outside the write lock. Before publishing, check that the reviewed inputs still own the result. The [editor](../frontend/src/library/recording.ts) holds a version alongside its saved calibration. A delayed response or a separate metadata read cannot advance it on its own. Drafts can follow a first completed limits check only when the other saved inputs agree. See [concurrent setup checks](ReviewVerification.md#concurrent-setup-edits).
+[Saving a calibration](../src/web/services/calibration_edits.py) finds the track limits in the same request when the floor projection changes. An outline that the driver drew or cleared stays while the projection is the same. A new lens moves the projection, so its request finds the limits again and returns them. Detection runs outside the write lock, and the save conflicts if another edit moved the setup meanwhile. The [editor](../frontend/src/library/recording.ts) holds a version alongside its saved calibration. A draft returns only when that version and the report are unchanged. See [concurrent setup checks](ReviewVerification.md#concurrent-setup-edits).
 
 ### Opening a consistent editor
 
 The editor sends the setup version from metadata on `GET /api/videos/{id}/results` and checks the returned `X-RC-Setup` before showing measurements. The [report route](../src/web/routes/results.py) rejects a mismatch before reading tracks or consulting the cache. On a miss it rechecks both saved inputs after rendering the response. The [cache](../src/web/services/report_cache.py) uses those same versions and additionally checks any geometry it needs. Saved reports resolve their own inputs without a video path.
 
-[Opening a Run](../frontend/src/library/recording.ts) retries the metadata and report together once when the setup changes between requests. A later conflict in an active editor asks the driver to reopen. A transient failure offers a read-only retry with the version returned by the successful save. [Report state](../frontend/src/calibration/useReportRefresh.ts) publishes the setup and measurements together, including the first automatic limits check. [Job polling](../frontend/src/analysis/useTrackingJob.ts) suspends while a foreground edit is busy and resumes with the accepted setup. See [report read checks](ReviewVerification.md#consistent-report-reads).
+[Opening a Run](../frontend/src/library/recording.ts) retries the metadata and report together once when the setup changes between requests. A later conflict in an active editor asks the driver to reopen. A transient failure offers a read-only retry with the version returned by the successful save. [Report state](../frontend/src/calibration/useReportRefresh.ts) publishes the setup and measurements together. [Job polling](../frontend/src/analysis/useTrackingJob.ts) suspends while a foreground edit is busy and resumes with the accepted setup. See [report read checks](ReviewVerification.md#consistent-report-reads).
 
 ### When recorded analysis can start
 
-[Analysis controls](../frontend/src/analysis/engine.ts) combine the hardware probe, recovery preferences and first outline status for Cars and its saved tracking repair. An outstanding automatic outline can be checking or suspended by calibration edits. [The limits hook](../frontend/src/calibration/useBackfillLimits.ts) keeps the original request separate from delivery to the editor. Editing suspends delivery. Reset resumes it without issuing a second write. Failure or a null result releases the check for the same setup.
+[Analysis controls](../frontend/src/analysis/engine.ts) combine the hardware probe and the recovery preferences for Cars and its saved tracking repair.
 
 Only operations that start analysis depend on these inputs. Finding a car requires an available detector. Explicit searches do not require automatic recovery to be enabled. Scanning gaps needs missed samples and an enabled recovery method. Normal tracking can proceed after the hardware probe fails using the available engine. Manual selection, Reselect car, playback and draft edits stay available. See [analysis readiness checks](ReviewVerification.md#analysis-readiness).
 
@@ -538,7 +538,7 @@ A restore consumes the entry once. Restoring a Session advances its version. Res
 
 ```text
 local_data/
-    run-library-v7.sqlite3     events, activities, runs, run_sources, setup, analysis, analysis_track, lap, activity_trash, tracks, layouts, revisions, registrations, timing and identities
+    run-library-v8.sqlite3     events, activities, runs, run_sources, setup, analysis, analysis_track, lap, activity_trash, tracks, layouts, revisions, registrations, timing and identities
     videos/                 original media
     studio/{link_id}/       tracks-{analysis}.json, report-motion.npz, alignment.npz, bird-*.jpg, preview.mp4
     sessions/{id}.zip       historical archives only

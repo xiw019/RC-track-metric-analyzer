@@ -66,7 +66,7 @@ class PhotoArchiveTests(VehicleLibraryCase):
         self.store.flush()
         self.assert_archive(2, 0, 2)
         with self.store.catalogue.transaction() as db:
-            sources = db.execute('SELECT stint, at FROM practice_photo_sources').fetchall()
+            sources = db.execute('SELECT stint, at FROM photos WHERE at IS NOT NULL').fetchall()
         self.assertEqual([tuple(row) for row in sources], [(c, 13)])
         self.configure(None, 2)
         self.store.capture_photo(a, JPEG)
@@ -132,6 +132,5 @@ class PhotoArchiveTests(VehicleLibraryCase):
         self.assert_archive(1, 1, 1)
         self.assertEqual(sum(s.photo_limit_reached for s in stores), 1)
         with self.store.catalogue.transaction() as db:
-            photos = list(db.execute('SELECT stint FROM practice_photos'))
-            self.assertEqual(len(photos), 1)
-            self.assertEqual(list(db.execute('SELECT stint FROM practice_photo_sources')), photos)
+            photos = db.execute('SELECT at IS NOT NULL, jpeg IS NOT NULL FROM photos').fetchall()
+        self.assertEqual([tuple(row) for row in photos], [(1, 1)])

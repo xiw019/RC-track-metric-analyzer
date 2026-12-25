@@ -44,8 +44,8 @@ class RunAnalysis:
     def trace(self, stint, number):
         with self.catalogue.transaction() as db:
             start, end = self._lap(db, stint, number)
-            row = db.execute('SELECT projection FROM live_geometry WHERE stint=?', (stint,)).fetchone()
-            geometry = json.loads(row[0]) if row else None
+            row = db.execute('SELECT projection FROM stints WHERE id=?', (stint,)).fetchone()
+            geometry = json.loads(row[0]) if row[0] else None
             rows = db.execute("""SELECT at, x+width/2, y+height/2 FROM positions
                 WHERE stint=? AND at BETWEEN ? AND ? ORDER BY at LIMIT 36001""",
                               (stint, start, end)).fetchall()

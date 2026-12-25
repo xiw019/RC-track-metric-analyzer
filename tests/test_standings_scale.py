@@ -39,7 +39,7 @@ class StandingsScaleTests(unittest.TestCase):
             board = self.client.get(self.home + '/standings').raise_for_status().json()
         if recorded_only:
             for sql in queries:
-                self.assertNotRegex(sql.lower(), r"\b(stints|passages|practice_tracks)\b")
+                self.assertNotRegex(sql.lower(), r"\b(stints|passages|stint_segments)\b")
         self.queries = queries
         reads = sum(sql.lstrip().upper().startswith(('SELECT', 'WITH')) for sql in queries)
         self.assertGreater(reads, 0)
@@ -130,7 +130,7 @@ class StandingsScaleTests(unittest.TestCase):
         timed_run.finish(journal, run, 'stopped', leaving=[stint])
         rows, _ = self.read_board()
         self.assertEqual((rows[-1]['name'], rows[-1]['previous_shell']), ('Copper', False))
-        shells, = [sql for sql in self.queries if 'FROM stint_shells' in sql]
+        shells, = [sql for sql in self.queries if 'SELECT id, shell FROM stints' in sql]
         self.assertIn(stint, shells)
         for old in live:
             self.assertNotIn(old['id'], shells)

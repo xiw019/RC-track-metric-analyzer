@@ -173,8 +173,8 @@ def standings(workspace, session):
 def _live_state(db, run):
     """Whether a Live Run is still being written, and the geometry of its latest Stint."""
     open_run = db.execute('SELECT reason IS NULL FROM practice_runs WHERE id=?', (run,)).fetchone()[0]
-    row = db.execute("""SELECT g.projection FROM live_geometry g JOIN stints s ON s.id=g.stint
-        WHERE s.run=? ORDER BY s.rowid DESC LIMIT 1""", (run,)).fetchone()
+    row = db.execute("""SELECT projection FROM stints
+        WHERE run=? AND projection IS NOT NULL ORDER BY rowid DESC LIMIT 1""", (run,)).fetchone()
     geometry = json.loads(row[0]) if row else {}
     mapped = 'matrix' in geometry
     return dict(open=bool(open_run), calibrated=mapped, track_detected=mapped and bool(geometry.get('area')),

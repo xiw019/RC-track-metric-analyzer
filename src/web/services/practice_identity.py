@@ -43,9 +43,8 @@ def photo_camera(value):
     return None
 
 
-def add_track(db, stint, at, method, profile):
-    db.execute('INSERT INTO practice_tracks VALUES(?,?,?,?,?)',
-               (secrets.token_hex(12), stint, at, method, json.dumps(profile, allow_nan=False)))
+def add_segment(db, stint, at, method):
+    db.execute('INSERT INTO stint_segments VALUES(?,?,?)', (stint, at, method))
 
 
 def require_session(db, session):

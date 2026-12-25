@@ -41,14 +41,10 @@ class Measurements:
         if self.photos:
             rejected = practice_archive.rejected(db, [photo[0] for photo in self.photos])
             accepted = [photo for photo in self.photos if photo[0] not in rejected]
-            db.executemany('INSERT OR REPLACE INTO practice_photos VALUES(?,?)',
-                           ((stint, jpeg) for stint, jpeg, _, _ in accepted))
-            # Resolve the track active at capture, not whichever track is latest at flush.
-            db.executemany("""INSERT INTO practice_photo_sources(stint, at, track, camera, descriptor_version)
-                SELECT stint, ?, id, ?, ? FROM practice_tracks
-                WHERE stint=? AND started<=? ORDER BY started DESC LIMIT 1""",
-                           ((at, camera, PHOTO_DESCRIPTOR_VERSION, stint, at)
-                            for stint, _, at, camera in accepted if at is not None))
+            db.executemany("""INSERT INTO photos VALUES(?,?,?,?,?) ON CONFLICT(stint) DO UPDATE SET
+                at=excluded.at, camera=excluded.camera, descriptor=excluded.descriptor, jpeg=excluded.jpeg
+                WHERE photos.jpeg IS NOT NULL""",
+                           ((stint, at, camera, PHOTO_DESCRIPTOR_VERSION, jpeg) for stint, jpeg, at, camera in accepted))
         if self.lap:
             save_laps(db, [self.lap])
         db.executemany('UPDATE stints SET reason=? WHERE id=? AND reason IS NULL',

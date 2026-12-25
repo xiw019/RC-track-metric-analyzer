@@ -393,7 +393,7 @@ class Practice:
                     continue
                 car = active[key]
                 record = self.stints[old]
-                self.store.resume(record.id, car.first, (car.signature, car.observation.size))
+                self.store.resume(record.id, car.first)
                 del self.stints[old]
                 record.memory.resume()
                 record.track = active[key]

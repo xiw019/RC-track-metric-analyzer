@@ -1176,7 +1176,6 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(current['entry_id'], previous['entry_id'])
         self.assertEqual(current['vehicle_id'], previous['vehicle_id'])
         self.assertEqual([track['method'] for track in current['tracks']], ['new', 'resume'])
-        self.assertEqual(len({track['id'] for track in current['tracks']}), 2)
         self.assertEqual(current['laps'], previous['laps'])
         self.assertEqual(board[0]['id'], previous['vehicle'])
         self.assertEqual(board[0]['count'], len(previous['laps']))
@@ -1229,7 +1228,6 @@ class PracticeTests(unittest.TestCase):
         previous, later = read_history(self.store)
         self.assertEqual(later['entry_id'], original['entry_id'])
         self.assertEqual(later['vehicle_id'], original['vehicle_id'])
-        self.assertNotEqual(later['tracks'][0]['id'], original['tracks'][0]['id'])
         assign_stint(VehicleLibrary(self.ws, self.key), stint, 'new')
         revised = read_history(self.store)[0]
         self.assertNotEqual(revised['entry_id'], original['entry_id'])
@@ -1265,7 +1263,7 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(local, car)
         self.assertNotEqual(read_history(other)[0]['vehicle_id'], saved['vehicle_id'])
         with self.assertRaises(Conflict):
-            other.resume(stint, 2, None)
+            other.resume(stint, 2)
         with self.assertRaises(NotFound):
             assign_stint(VehicleLibrary(self.ws, key), stint, 'new')
 

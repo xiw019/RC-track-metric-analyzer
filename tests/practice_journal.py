@@ -1,4 +1,4 @@
-"""Inspect persisted admission evidence without exposing track IDs to the UI."""
+"""Inspect the persisted admission evidence of each Stint."""
 
 import json
 
@@ -12,11 +12,11 @@ def read_history(store):
         if not rows:
             return []
         tracks = {row['id']: [] for row in rows}
-        for stint, key, started, method in db.execute("""
-                SELECT stint, id, started, method FROM practice_tracks
+        for stint, started, method in db.execute("""
+                SELECT stint, started, method FROM stint_segments
                 WHERE stint IN (SELECT value FROM json_each(?)) ORDER BY stint, started""",
                 (json.dumps(list(tracks)),)):
-            tracks[stint].append(dict(id=key, started=started, method=method))
+            tracks[stint].append(dict(started=started, method=method))
         return [dict(row, tracks=tracks[row['id']]) for row in rows]
 
 

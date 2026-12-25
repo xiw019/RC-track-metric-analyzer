@@ -92,20 +92,19 @@ class VehicleLibrary:
             if row['reason'] is None or row['revision'] != revision:
                 raise Conflict('Refresh the vehicle library and try again.')
             vehicle_shells.apply_shell_change(db, row['vehicle'], shell_revision, new_shell=False)
-            if not db.execute('DELETE FROM practice_photos WHERE stint=?', (stint,)).rowcount:
+            # The empty row stays, so a saved clip cannot bring the preview back.
+            if not db.execute("""UPDATE photos SET jpeg=NULL, at=NULL, camera=NULL, descriptor=NULL
+                    WHERE stint=? AND jpeg IS NOT NULL""", (stint,)).rowcount:
                 raise NotFound('Saved photo not found.')
-            # A saved clip must not regenerate the preview after its crop is removed.
-            db.execute('INSERT INTO practice_deleted_photos VALUES(?)', (stint,))
 
     def photo(self, stint):
         with self.workspace.catalogue.transaction() as db:
             if db is None:
                 raise NotFound('Stint not found.')
             row = visible_stint(db, self.session, stint)
-            deleted, photo = db.execute("""SELECT EXISTS(SELECT 1 FROM practice_deleted_photos WHERE stint=?1),
-                (SELECT jpeg FROM practice_photos WHERE stint=?1)""", (stint,)).fetchone()
-            if deleted or photo is not None:
-                return None if deleted else photo
+            saved = db.execute('SELECT jpeg FROM photos WHERE stint=?', (stint,)).fetchone()
+            if saved:
+                return saved[0]
             preview = practice_video.preview_sample(db, self.session, row['run'], stint)
         if not preview:
             return None

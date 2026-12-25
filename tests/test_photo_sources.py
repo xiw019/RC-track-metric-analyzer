@@ -55,9 +55,6 @@ class PhotoSourceTests(VehicleLibraryCase):
         jpeg = self.client.get(url).content
         image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         self.assertAlmostEqual(image.std(), contrast / 2, delta=2)
-        with self.store.catalogue.transaction() as db:
-            track, = db.execute('SELECT track FROM practice_photo_sources WHERE stint=?', (row['id'],)).fetchone()
-        self.assertEqual(track, read_history(self.store)[0]['tracks'][index]['id'])
         expected = dict(at=at, segment=index + 1, descriptor_version='photo-v1', **extra)
         self.assertEqual(row['photo_source'], expected)
         return url
@@ -90,7 +87,8 @@ class PhotoSourceTests(VehicleLibraryCase):
         deleted.raise_for_status()
         self.assertNotIn('photo_source', deleted.json()['entries'][0])
         with self.store.catalogue.transaction() as db:
-            self.assertIsNone(db.execute('SELECT 1 FROM practice_photo_sources WHERE stint=?', (row['id'],)).fetchone())
+            left = db.execute('SELECT at, camera, descriptor, jpeg FROM photos WHERE stint=?', (row['id'],)).fetchone()
+        self.assertEqual(tuple(left), (None,) * 4)
 
     def test_stream_source_stays_local_even_when_the_car_is_shared(self):
         row = self.capture(camera='stream')
@@ -104,19 +102,6 @@ class PhotoSourceTests(VehicleLibraryCase):
         data = self.client.get(url).json()
         self.assertEqual(next(c['examples'] for c in data['identities'] if c['id'] == car), 1)
         self.assertNotIn('photo_source', data['entries'][0])
-        self.assertNotIn(read_history(self.store)[0]['tracks'][1]['id'], str(data))
-
-    def test_a_track_from_another_stint_cannot_supply_photo_provenance(self):
-        row = self.capture(camera="stream")
-        self.add(12)
-        other = read_history(self.store)[-1]
-        self.assertNotEqual(row["id"], other["id"])
-        with self.store.catalogue.transaction(write=True) as db:
-            db.execute("UPDATE practice_photo_sources SET track=? WHERE stint=?",
-                       (other["tracks"][0]["id"], row["id"]))
-        current = self.client.get(self.url).raise_for_status().json()["entries"][0]
-        self.assertEqual(current["photo"], "saved")
-        self.assertNotIn("photo_source", current)
 
     def test_data_only_never_records_photo_provenance(self):
         row = self.capture('data')

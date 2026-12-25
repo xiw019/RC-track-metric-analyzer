@@ -79,17 +79,14 @@ def sample_pairs(entries, decoded, co_visible):
 def _photo_sources(db, session, entries):
     """A saved clip permits a preview attempt, never training or deletion."""
     for key, count, kind, at, segment, camera, version in db.execute(f"""
-            SELECT s.id, (SELECT count(*) FROM practice_tracks WHERE stint=s.id),
-                   CASE WHEN d.stint IS NOT NULL THEN 'deleted'
-                              WHEN p.stint IS NOT NULL THEN 'saved'
+            SELECT s.id, (SELECT count(*) FROM stint_segments WHERE stint=s.id),
+                   CASE WHEN p.jpeg IS NOT NULL THEN 'saved'
+                              WHEN p.stint IS NOT NULL THEN 'deleted'
                               WHEN s.run IN (SELECT run FROM ({SAVED_CLIPS})) THEN 'video' END,
-                   a.at, (SELECT count(*) FROM practice_tracks WHERE stint=s.id AND started<=t.started),
-                   a.camera, a.descriptor_version
+                   p.at, (SELECT count(*) FROM stint_segments WHERE stint=s.id AND started<=p.at),
+                   p.camera, p.descriptor
             FROM {VISIBLE_STINTS}
-            LEFT JOIN practice_photos p ON p.stint=s.id
-            LEFT JOIN practice_deleted_photos d ON d.stint=s.id
-            LEFT JOIN practice_photo_sources a ON a.stint=p.stint
-            LEFT JOIN practice_tracks t ON t.id=a.track AND t.stint=s.id
+            LEFT JOIN photos p ON p.stint=s.id
             WHERE r.session=?""", (session, session)):
         row = entries.get(key)
         if row is None:
@@ -126,7 +123,7 @@ def collect(db, session, data):
         FROM {VISIBLE_STINTS}
         JOIN assignments origin ON origin.car=a.car AND origin.revision=a.label
         JOIN assignments before ON before.car=a.car AND before.revision=origin.undo_to
-        JOIN practice_photos p ON p.stint=s.id
+        JOIN photos p ON p.stint=s.id AND p.jpeg IS NOT NULL
         WHERE s.reason IS NOT NULL {CURRENT_SHELL}
         ORDER BY origin.id DESC"""):
         if key in pending:
@@ -148,7 +145,7 @@ def collect(db, session, data):
     for pos in range(0, len(keys), 500):
         batch = keys[pos:pos+500]
         slots = ','.join('?' for _ in batch)
-        photos.update(db.execute(f'SELECT stint, jpeg FROM practice_photos WHERE stint IN ({slots})', batch))
+        photos.update(db.execute(f'SELECT stint, jpeg FROM photos WHERE stint IN ({slots})', batch))
     samples = [(key, car, photos.pop(key)) for key, car in labels.items()]
     # The classifier can use named cars from other Sessions. Pair evidence cannot.
     local = labels.keys() & entries.keys()

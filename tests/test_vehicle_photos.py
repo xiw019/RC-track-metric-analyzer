@@ -56,7 +56,7 @@ class VehiclePhotoTests(VehicleLibraryCase):
             flags = ('can_learn', 'confirmed', 'in_training', 'suggestion')
             self.assertFalse(any(row.get(k) for k in flags))
         with self.store.catalogue.transaction() as db:
-            self.assertEqual([r[0] for r in db.execute('SELECT stint FROM practice_photos')], [a['id']])
+            self.assertEqual([r[0] for r in db.execute('SELECT stint FROM photos WHERE jpeg IS NOT NULL')], [a['id']])
         with patch('src.web.services.vehicle_library.cv2.VideoCapture') as capture:
             self.assertEqual(self.client.get(photo).status_code, 204)
             capture.assert_not_called()
@@ -69,7 +69,7 @@ class VehiclePhotoTests(VehicleLibraryCase):
         photo = self.photo(row['id'])
         jpeg = self.client.get(photo).content
         with self.store.catalogue.transaction(write=True) as db:
-            db.execute("""CREATE TRIGGER stop_removal BEFORE INSERT ON practice_deleted_photos
+            db.execute("""CREATE TRIGGER stop_removal AFTER UPDATE ON photos
                           BEGIN SELECT RAISE(ABORT, 'test interruption'); END""")
         self.assertEqual(self.client.delete(photo + '?revision=1&shell_revision=1').status_code, 503)
         self.assertEqual(self.client.get(photo).content, jpeg)

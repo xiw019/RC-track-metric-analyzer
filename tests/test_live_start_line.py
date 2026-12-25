@@ -187,7 +187,7 @@ class StartLineTests(unittest.TestCase):
         stint, _ = self.store.admit(0.)
         for row in rows:
             if row['frame'] == 300:
-                self.store.resume(stint, row['frame'] / FPS, None)
+                self.store.resume(stint, row['frame'] / FPS)
             self.store.sample(stint, row['frame'] / FPS, row['bbox'])
         _, laps = self.store.retime([(200, 280), (200, 320)], None)[stint]
         whole = session_laps(rows, FPS, [(200, 280), (200, 320)], world=False)

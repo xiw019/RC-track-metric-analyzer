@@ -1,4 +1,4 @@
-"""Owner-local shell changes and the generation at which each Stint was admitted."""
+"""Shell changes and the generation at which each Stint was admitted."""
 
 import json
 
@@ -17,7 +17,7 @@ def apply_shell_change(db, vehicle, previous, new_shell):
 
 
 # Apply before ranking confirmed training photos or live recall profiles.
-CURRENT_SHELL = """AND COALESCE((SELECT event FROM stint_shells WHERE stint=s.id), 0) >=
+CURRENT_SHELL = """AND s.shell >=
         COALESCE((SELECT event FROM vehicle_shells WHERE vehicle_id=a.vehicle
                   ORDER BY revision DESC LIMIT 1), 0)"""
 
@@ -31,8 +31,8 @@ class Shells:
         self.captured = {}
         if self.changes and rows:
             ids = json.dumps([row['id'] for row in rows])
-            self.captured = dict(db.execute("""SELECT stint, event FROM stint_shells
-                WHERE stint IN (SELECT value FROM json_each(?))""", (ids,)))
+            self.captured = dict(db.execute("""SELECT id, shell FROM stints
+                WHERE id IN (SELECT value FROM json_each(?))""", (ids,)))
 
     def revision(self, vehicle):
         return self.changes.get(vehicle, (1, 0))[0]

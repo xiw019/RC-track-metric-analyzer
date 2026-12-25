@@ -136,9 +136,11 @@ def _journal(db):
         id TEXT PRIMARY KEY, session TEXT NOT NULL, started REAL,
         created TEXT DEFAULT CURRENT_TIMESTAMP, reason TEXT,
         FOREIGN KEY(session, id) REFERENCES runs(session, id))""")
+    # projection is the JSON camera geometry that timed the Stint. shell is the newest
+    # vehicle_shells event at admission, so a later paint job never claims an older photo.
     db.execute("""CREATE TABLE stints (
         id TEXT PRIMARY KEY, run TEXT NOT NULL REFERENCES practice_runs(id), started REAL, seen REAL,
-        profile TEXT, reason TEXT, summary TEXT)""")
+        profile TEXT, reason TEXT, summary TEXT, projection TEXT, shell INTEGER NOT NULL DEFAULT 0)""")
     # One lap of a Stint. It started at at - duration and is never estimated, because
     # the Live clock does not time across a gap. The writer stores the Stint's
     # metrics.car_summary in stints.summary with each passage.
@@ -151,33 +153,17 @@ def _journal(db):
         name TEXT PRIMARY KEY, session TEXT, run TEXT, started REAL, state TEXT)""")
     db.execute("CREATE INDEX run_session ON practice_runs(session)")
     db.execute("CREATE INDEX stint_run ON stints(run)")
-    db.execute("""CREATE TABLE live_geometry (
-        stint TEXT PRIMARY KEY REFERENCES stints(id), projection TEXT NOT NULL)""")
-    db.execute("""CREATE TABLE practice_tracks (
-        id TEXT PRIMARY KEY, stint TEXT NOT NULL REFERENCES stints(id),
-        started REAL NOT NULL, method TEXT NOT NULL, profile TEXT NOT NULL,
-        UNIQUE(stint, started))""")
-    db.execute("""CREATE TABLE practice_photos (
-        stint TEXT PRIMARY KEY REFERENCES stints(id), jpeg BLOB NOT NULL)""")
-    db.execute("CREATE TABLE practice_deleted_photos (stint TEXT PRIMARY KEY REFERENCES stints(id))")
-    db.execute("""CREATE TABLE practice_photo_sources (
-        stint TEXT PRIMARY KEY REFERENCES practice_photos(stint) ON DELETE CASCADE,
-        at REAL NOT NULL, track TEXT NOT NULL REFERENCES practice_tracks(id),
-        camera TEXT, descriptor_version TEXT NOT NULL)""")
-    # Replacing a JPEG can skip DELETE triggers. Invalidate its metadata on INSERT too.
-    for event, keys in (('INSERT', 'NEW.stint'), ('UPDATE', 'OLD.stint, NEW.stint'), ('DELETE', 'OLD.stint')):
-        db.execute(f"""CREATE TRIGGER clear_photo_source_{event}
-            AFTER {event} ON practice_photos BEGIN
-                DELETE FROM practice_photo_sources WHERE stint IN ({keys});
-            END""")
+    # A Stint starts one segment at admission and another each time the car resumes.
+    db.execute("""CREATE TABLE stint_segments (
+        stint TEXT NOT NULL REFERENCES stints(id), started REAL NOT NULL, method TEXT NOT NULL,
+        PRIMARY KEY(stint, started)) WITHOUT ROWID""")
+    # A NULL jpeg is a photo that the driver deleted. It never comes back from a clip.
+    # at, camera and descriptor describe the capture when the source is known.
+    db.execute("""CREATE TABLE photos (
+        stint TEXT PRIMARY KEY REFERENCES stints(id), at REAL, camera TEXT, descriptor TEXT, jpeg BLOB)""")
     db.execute("""CREATE TABLE vehicle_shells (
         event INTEGER PRIMARY KEY AUTOINCREMENT,
         vehicle_id TEXT NOT NULL REFERENCES practice_vehicles(id), revision INTEGER NOT NULL,
         UNIQUE(vehicle_id, revision))""")
-    db.execute("""CREATE TABLE stint_shells (
-        stint TEXT PRIMARY KEY REFERENCES stints(id), event INTEGER NOT NULL REFERENCES vehicle_shells(event))""")
-    db.execute("""CREATE TRIGGER capture_shell_event AFTER INSERT ON stints BEGIN
-        INSERT INTO stint_shells(stint, event) SELECT NEW.id, event FROM vehicle_shells ORDER BY event DESC LIMIT 1;
-    END""")
-    db.execute("""CREATE TABLE practice_photo_archive (
+    db.execute("""CREATE TABLE photo_archive (
         id INTEGER PRIMARY KEY CHECK(id=1), photo_limit INTEGER, revision INTEGER NOT NULL)""")
