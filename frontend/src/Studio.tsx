@@ -1,5 +1,5 @@
 import { useExclusive } from "./useExclusive";
-import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { FeedbackBanner } from "./flow/Feedback";
 import { LanguageSwitch } from "./locale/Language";
 import {
@@ -30,7 +30,7 @@ import {
   type Recovery,
   runChoices,
 } from "./activity/model";
-import type { LibraryCache } from "./activity/useActivityCatalogue";
+import { forgetLibraries } from "./activity/useActivityCatalogue";
 import { useSessionNavigation } from "./activity/useSessionNavigation";
 
 import { initialNavigation } from "./flow/navigation";
@@ -70,7 +70,6 @@ function useOpenEditor() {
 
 export default function App() {
   const navigation = useSessionNavigation();
-  const libraryCache: LibraryCache = useRef(null);
   const { editor, setEditor, setReport } = useOpenEditor();
   const [jobs, setJobs] = useState<ActiveJob[]>([]);
   // All entry paths, including an import that is still saving, capture the
@@ -283,7 +282,7 @@ export default function App() {
                 run(async () => {
                   await api("/logout", { method: "POST" });
                   drafts.clear();
-                  libraryCache.current = null;
+                  forgetLibraries();
                   cancelRecovery();
                   setEditor(undefined);
                   navigation.reset();
@@ -323,7 +322,6 @@ export default function App() {
               <ActivityWorkspace
                 desktop={user.desktop}
                 navigation={navigation}
-                libraryCache={libraryCache}
                 jobs={jobs}
                 disabled={loading || settingsOpen || jobs.length > 0}
                 cancelRecovery={cancelRecovery}

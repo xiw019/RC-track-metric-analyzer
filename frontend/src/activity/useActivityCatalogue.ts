@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, apiResponse, ApiError } from "../api";
 import {
   hasRuns, resumeJob, updated, type ActiveJob,
@@ -9,7 +9,13 @@ type Libraries = { events: RaceEvent[]; tracks: Track[] };
 const empty: Libraries = { events: [], tracks: [] };
 type Snapshot<T> = { items: T[]; version: string | null };
 type LibrarySnapshot = { events: Snapshot<RaceEvent>; tracks: Snapshot<Track> };
-export type LibraryCache = RefObject<LibrarySnapshot | null>;
+
+// Events and tracks outlive an editor visit. The next catalogue read only
+// compares their versions. A local edit, a reload and signing out drop them.
+let cache: LibrarySnapshot | null = null;
+export function forgetLibraries() {
+  cache = null;
+}
 
 export async function readSession(id: string, signal: AbortSignal) {
   const session = await api<Activity>("/activities/" + encodeURIComponent(id), { signal, cache: "no-store" });
@@ -37,9 +43,7 @@ async function readLibraries(
 }
 
 /** Session navigation can start before the libraries needed for editing. */
-export function useActivityCatalogue(
-  cache: LibraryCache, selected: string | undefined, jobs: ActiveJob[], browsing: boolean,
-) {
+export function useActivityCatalogue(selected: string | undefined, jobs: ActiveJob[], browsing: boolean) {
   const [catalogue, setItems] = useState<SessionItem[]>();
   const updateSession = useCallback((item: Activity) => {
     setItems((prev = []) => updated(prev, item));
@@ -57,7 +61,7 @@ export function useActivityCatalogue(
 
   function refreshCatalogue() {
     // A late job list must wait for fresh links, even if only Events failed.
-    cache.current = null;
+    forgetLibraries();
     setItems(undefined);
     setLibraries(undefined);
     setLoadError("");
@@ -67,12 +71,12 @@ export function useActivityCatalogue(
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const previous = cache.current;
+    const previous = cache;
     function refreshLibraries(versions?: Headers) {
       readLibraries(signal, previous, versions)
         .then(({ events, tracks }) => {
           if (signal.aborted) return;
-          cache.current = events.version || tracks.version ? { events, tracks } : null;
+          cache = events.version || tracks.version ? { events, tracks } : null;
           setLibraries({ events: events.items, tracks: tracks.items });
         })
         .catch((error) => {
@@ -102,7 +106,7 @@ export function useActivityCatalogue(
     if (!previous) refreshLibraries();
     return () => controller.abort();
     // Later selection and job changes fetch only the missing owner below.
-  }, [attempt, cache]);
+  }, [attempt]);
 
   const item = catalogue?.find((row) => row.id === selected) ?? catalogue?.[0];
   const session = item && hasRuns(item) ? item : undefined;
@@ -148,11 +152,11 @@ export function useActivityCatalogue(
     refreshCatalogue,
     homeReady: catalogue !== undefined && libraries !== undefined,
     updateEvent(event: RaceEvent) {
-      cache.current = null;
+      forgetLibraries();
       setLibraries((prev) => prev && { ...prev, events: updated(prev.events, event) });
     },
     updateTrack(track: Track) {
-      cache.current = null;
+      forgetLibraries();
       setLibraries((prev) => prev && { ...prev, tracks: updated(prev.tracks, track) });
     },
   };
