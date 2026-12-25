@@ -26,8 +26,8 @@ function distanceToRing([x, y]: Point, ring: Point[]) {
  * One exit can be a crash. Two or more mean that the outline cuts through a lane.
  */
 export function limitsCutTrack(result: Result) {
-  const outer = result.limits_applied && (result.limits ?? result.calibration?.drive_mask)?.outer;
-  if (!outer || !outer.length) return false;
+  const outer = result.limits?.outer;
+  if (!outer?.length) return false;
   const exits = result.cars.flatMap(({ samples }) => samples.filter((row, i) =>
     row.observed && row.world && samples[i + 1]?.observed === false &&
     distanceToRing(row.world, outer) <= 0.1));

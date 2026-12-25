@@ -25,17 +25,14 @@ test("A gap scan reports measured frames gained across all cars", () => {
 
 test("Repeated losses at the outline mean that it cuts through the track", () => {
   const outer = [[0, 0], [4, 0], [4, 3], [0, 3]];
-  const result = (...cars) => ({ limits_applied: true, calibration: { drive_mask: { outer, holes: [] } }, cars });
+  const result = (...cars) => ({ limits: { outer, holes: [] }, cars });
   const cut = lap([1, 0.05, null, null, 1, 0.05, null, 1]);
   assert.equal(limitsCutTrack(result(cut)), true);
   assert.equal(limitsCutTrack(result(lap([1, 0.05, null, 1]))), false, "one crash");
   assert.equal(limitsCutTrack(result(lap([1.5, null, 1.5, null, 1.5]))), false, "lost inside");
   assert.equal(limitsCutTrack(result(lap([0.05, 1, 0.05, 1]))), false, "never lost");
-  assert.equal(limitsCutTrack({ ...result(cut), limits_applied: false }), false);
-  // Extending the outline over the lane settles the notice before the next analysis.
-  const wider = { drive_mask: { outer: [[0, -1.4], [4, -1.4], [4, 3], [0, 3]], holes: [] } };
-  assert.equal(limitsCutTrack({ ...result(cut), calibration: wider }), false);
-  assert.equal(limitsCutTrack({ ...result(cut), calibration: null }), false);
+  assert.equal(limitsCutTrack({ ...result(cut), limits: { outer: [], holes: [] } }), false, "no outline");
+  assert.equal(limitsCutTrack({ ...result(cut), limits: null }), false, "no calibration");
 });
 
 test("Results predate the limits until tracking runs with the current outline", () => {

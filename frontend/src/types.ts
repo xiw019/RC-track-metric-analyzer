@@ -148,9 +148,8 @@ export type Result = {
     fallback?: boolean;
   };
   bidirectional?: { accepted: number; attempted: number };
-  limits_applied?: boolean;
-  /** The track limits during tracking. Reports of older versions do not have them. */
-  limits?: Cal["drive_mask"];
+  /** The track limits during tracking. Null when the recording had no calibration. */
+  limits: Cal["drive_mask"] | null;
   association?: {
     high: number;
     low: number;

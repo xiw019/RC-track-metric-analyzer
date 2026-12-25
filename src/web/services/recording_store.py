@@ -319,7 +319,6 @@ class RecordingStore:
 
     @staticmethod
     def asset_id(name: str) -> str:
-        # This key also addresses media imported by earlier desktop builds.
         return hashlib.sha256(name.encode()).hexdigest()[:24]
 
     def listing(self, *, names: set[str] | None = None) -> dict[str, Path]:

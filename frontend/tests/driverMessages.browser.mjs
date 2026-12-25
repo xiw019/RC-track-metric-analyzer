@@ -89,8 +89,7 @@ export async function checkPartialTrack(page, origin) {
     const top = Math.min(...rows.map((row) => row.world[1]));
     const outer = [[-1, top + 0.3], [9, top + 0.3], [9, 5], [-1, 5]];
     for (const row of rows) if (row.world[1] < top + 0.3) row.observed = false;
-    result.limits_applied = true;
-    result.calibration.drive_mask = video.calibration.drive_mask = { outer, holes: [] };
+    result.limits = result.calibration.drive_mask = video.calibration.drive_mask = { outer, holes: [] };
     await route.fulfill({ response, json });
   });
   await page.goto(origin);
