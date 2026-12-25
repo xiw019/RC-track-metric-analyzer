@@ -653,6 +653,7 @@ export const zh: Readonly<Record<string, string>> = {
   Frame: "帧",
   "Calibration reference frame": "校准参考帧",
   "Loading frame…": "正在载入帧…",
+  "Preparing video…": "正在准备视频…",
   "Select point": "选择点位",
   "Move point": "移动点位",
   "Mark seam intersections": "标记接缝交点",

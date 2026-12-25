@@ -427,6 +427,12 @@ export default function RacePlayer({
             </div>
           )
         )}
+        {!preview && !fallback && stillState === "ready" && (
+          <div role="status" className="rp-preparing">
+            <LoaderCircle size={14} className="rp-spinner" />
+            Preparing video…
+          </div>
+        )}
         <div className="rp-frame">
           <span>F{pad(frame, indexLength)}</span> / {pad(last, indexLength)}
         </div>
