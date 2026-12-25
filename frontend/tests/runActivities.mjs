@@ -980,36 +980,11 @@ try {
   await expectMovingPreview();
   await page.reload();
   await expectMovingPreview();
-  // The oval has no tiles. Exercise the map and loss states separately from
-  // the real failed scan and manual fallback below.
-  let track = {
-    state: "ready",
-    id: "fixture",
-    width: 640,
-    height: 360,
-    ppm: 60,
-    finish: [],
-    positions: {},
-  };
-  await page.route("**/api/live/track/fixture", async (route) => {
-    const response = await page.request.get(origin + "/api/live/frame");
-    await route.fulfill({ response });
-  });
-  await page.route("**/api/live", async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({
-      response,
-      json: { ...(await response.json()), track },
-    });
-  });
-  await home.locator(".liveMetric image").waitFor();
-  await expectMovingPreview();
-  track = { state: "lost" };
-  await home.getByText(/Track lost or changed/).waitFor();
-  assert.equal(await home.locator(".liveMetric").count(), 0);
-  await button("Detect track again").waitFor();
-  await page.unroute("**/api/live");
-  await page.unroute("**/api/live/track/fixture");
+  // A manual capture only previews and records. It never offers track marks.
+  assert.equal(
+    await home.locator(".liveTools, .liveGuide, .livePicture svg").count(),
+    0,
+  );
   await button("Close").click();
   await heading("Camera practice").waitFor();
   assert.equal((await read("live")).state, "off");
@@ -1027,34 +1002,7 @@ try {
   const capture = await read("live");
   assert.equal(capture.device, "Track camera");
   assert.equal(capture.port, 0);
-  await button("Finish line").click();
   const overlay = home.locator(".livePicture svg");
-  const box = await overlay.boundingBox();
-  for (const height of [0.05, 0.32]) {
-    await overlay.click({
-      position: { x: box.width / 2, y: box.height * height },
-    });
-  }
-  await button("Select cars").click();
-  await button("Select cars").and(page.locator(":enabled")).waitFor();
-  await overlay.scrollIntoViewIfNeeded();
-  const view = await overlay.boundingBox();
-  const move = (x) => page.mouse.move(view.x + x * view.width, view.y + x * view.height);
-  const names = home.getByLabel("Car name", { exact: true });
-  await move(0.25);
-  await page.mouse.down();
-  await move(0.45);
-  await page.keyboard.press("Escape");
-  await page.mouse.up();
-  assert.equal(await names.count(), 0);
-  await move(0.25);
-  await page.mouse.down();
-  await move(0.45);
-  await overlay.dispatchEvent("pointercancel", { pointerId: 999, pointerType: "touch" });
-  await page.mouse.up();
-  await names.waitFor();
-  assert.equal(await names.count(), 1);
-  await button("Select cars").click();
   await page.reload();
   await home.locator(".livePicture canvas").waitFor();
   await button("简体中文", page).click();
@@ -1096,6 +1044,37 @@ try {
   await home.getByText(/Secure the camera/).waitFor();
   assert.equal(await button("Start recording").count(), 0);
   await overlay.waitFor();
+  // The oval has no tiles. Exercise the map and loss states separately from
+  // the real failed scan and manual fallback below. A reviewed map asks for no match.
+  let track = {
+    state: "ready",
+    id: "fixture",
+    width: 640,
+    height: 360,
+    ppm: 60,
+    finish: [],
+    positions: {},
+    reviewed: true,
+  };
+  await page.route("**/api/live/track/fixture", async (route) => {
+    const response = await page.request.get(origin + "/api/live/frame");
+    await route.fulfill({ response });
+  });
+  await page.route("**/api/live", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), track },
+    });
+  });
+  await home.locator(".liveMetric image").waitFor();
+  await expectMovingPreview();
+  track = { state: "lost" };
+  await home.getByText(/Track lost or changed/).waitFor();
+  assert.equal(await home.locator(".liveMetric").count(), 0);
+  await button("Detect track again").waitFor();
+  await page.unroute("**/api/live");
+  await page.unroute("**/api/live/track/fixture");
   await page.route("**/api/live", async (route) => {
     const response = await route.fetch();
     await route.fulfill({

@@ -26,7 +26,7 @@ Organize practice and race days by Session. Add a Run for each outing and use a 
 
 **Track library** · Edit a metric map, pin a revision to a Session and [register calibrated cameras](docs/ActivityWorkspace.md) against that map using landmarks. Review each alignment before using it.
 
-**Manual recording** · Select **Manual recording**, choose **Open camera** and press **Start recording** when ready. Watch the track, draw a finish line and select the cars for provisional lap times. Choose **Stop and save run** to add the video to the Session. [Camera setup and troubleshooting](docs/Practice.md#record-with-a-windows-camera).
+**Manual recording** · Select **Manual recording**, choose **Open camera** and press **Start recording** when ready. Choose **Stop and save run** to add the video to the Session, then track the saved Run for lap times. [Camera setup and troubleshooting](docs/Practice.md#record-with-a-windows-camera).
 
 **Start with a file** · Drop one video on the Session list or choose **New session from video**. Studio creates a dated Session, adds **Run 1** and opens setup. Rename the Session and add your track when ready.
 

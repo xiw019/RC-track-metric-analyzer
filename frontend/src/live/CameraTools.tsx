@@ -1,4 +1,4 @@
-import { Flag, Radio, ScanSearch, Spline } from "lucide-react";
+import { Flag, Radio, Spline } from "lucide-react";
 import {
   cameraHint,
   type Mode,
@@ -14,8 +14,9 @@ type ToolProps = {
   enter: (mode?: Mode) => void;
   arm: () => void;
   saveArea: (points: Point[]) => void;
-  startTiming: () => void;
 };
+
+/** Marking tools for automatic timing. A manual capture has nothing to mark. */
 
 export default function CameraTools({
   status,
@@ -24,18 +25,14 @@ export default function CameraTools({
   enter,
   arm,
   saveArea,
-  startTiming,
 }: ToolProps) {
   const mode = draft?.mode;
   const metric = status.track?.state === "ready";
   const scanning = status.track?.state === "scanning";
   const toggle = (tool: Mode) => enter(mode === tool ? undefined : tool);
   const hint = cameraHint(status, mode);
-  const marksLocked =
-    busy || scanning || !!(status.automatic && status.tracking);
+  const marksLocked = busy || scanning || status.tracking;
   const canArm =
-    !status.preview_id &&
-    status.automatic &&
     !status.run_id &&
     !status.tracking &&
     !mode;
@@ -73,15 +70,6 @@ export default function CameraTools({
           <Radio size={16} /> Find cars
         </button>
       )}
-      {!status.preview_id && !status.automatic && (
-        <button
-          disabled={busy || scanning || status.finish.length !== 2}
-          aria-pressed={mode === "cars"}
-          onClick={() => toggle("cars")}
-        >
-          <ScanSearch size={16} /> Select cars
-        </button>
-      )}
       {draft?.mode === "area" && (
         <button
           className="cta"
@@ -89,15 +77,6 @@ export default function CameraTools({
           onClick={() => saveArea(draft.points)}
         >
           Save area
-        </button>
-      )}
-      {draft?.mode === "cars" && (
-        <button
-          className="cta"
-          disabled={busy || !draft.picks.length || draft.picks.some((p) => !p.id)}
-          onClick={startTiming}
-        >
-          Start timing
         </button>
       )}
       {hint && <small>{hint}</small>}

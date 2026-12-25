@@ -1,16 +1,6 @@
 import type { PointerEvent } from "react";
-import { dragBox } from "../box";
-import { useBoxDrag } from "../useBoxDrag";
-import { useCaptureEscape } from "./useCaptureEscape";
 import { Candidate } from "./LiveMetric";
-import {
-  colors,
-  selectedBox,
-  type CameraDraft,
-  type Status,
-  type Box,
-  type Point,
-} from "./cameraState";
+import { type CameraDraft, type Status, type Point } from "./cameraState";
 
 type Props = {
   status: Status;
@@ -18,97 +8,41 @@ type Props = {
   draft?: CameraDraft;
   setDraft: (draft: CameraDraft) => void;
   saveMarks: (marks: { area: Point[]; finish: Point[] }) => void;
-  choose: (box: Box) => void;
   chooseCar: (token: string) => void;
 };
 
 const path = (points: Point[]) => points.map((p) => p.join(",")).join(" ");
 
-function Outline({
-  box: [x, y, w, h],
-  color,
-  guessed = false,
-}: {
-  box: Box;
-  color?: string;
-  guessed?: boolean;
-}) {
-  const style = color ? "liveCar" : "liveFound";
-  return (
-    <rect
-      className={style + (guessed ? " guessed" : "")}
-      stroke={color}
-      x={x - 4}
-      y={y - 4}
-      width={w + 8}
-      height={h + 8}
-    />
-  );
-}
-
-function TrackedCars({ status }: { status: Status }) {
-  if (status.run_id) return null;
-  return status.cars.map(({ id, position, name }, i) => {
-    if (!position) return null;
-    const [x, y] = position.bbox;
-    const color = colors[i % colors.length];
-    return (
-      <g key={id}>
-        <Outline
-          box={position.bbox}
-          color={color}
-          guessed={!position.observed}
-        />
-        <text x={x} y={y - 10} fill={color} {...{ translate: "no" }}>
-          {name}
-        </text>
-      </g>
-    );
-  });
-}
-
+/** Track marks and selectable cars drawn over the picture during automatic timing. */
 export default function CameraOverlay({
   status,
   busy,
   draft,
   setDraft,
   saveMarks,
-  choose,
   chooseCar,
 }: Props) {
   const mode = draft?.mode;
-  const points = draft && mode !== "cars" ? draft.points : [];
-  const scope = mode === "cars" && !busy ? status.preview_id ?? status.capture_id : undefined;
-  const { point: at, drag, begin, move, end, interrupted, cancel } = useBoxDrag(scope, status, "edge");
-  useCaptureEscape(drag ? cancel : undefined);
+  const points = draft?.points ?? [];
   const choices = status.choices ?? [];
 
   function down(e: PointerEvent<SVGSVGElement>) {
-    if (mode === "cars") return begin(e);
-    if (!mode || busy || !e.isPrimary || e.button !== 0) return;
-    const point = at(e);
-    if (mode === "finish" && points.length)
+    if (!draft || busy || !e.isPrimary || e.button !== 0) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const point: Point = [
+      Math.max(0, Math.min(status.width, (e.clientX - r.left) * status.width / r.width)),
+      Math.max(0, Math.min(status.height, (e.clientY - r.top) * status.height / r.height)),
+    ];
+    if (draft.mode === "finish" && points.length)
       saveMarks({ area: status.area, finish: [points[0], point] });
-    else setDraft({ mode, points: [...points, point] });
+    else setDraft({ mode: draft.mode, points: [...points, point] });
   }
 
-  function up(e: PointerEvent<SVGSVGElement>) {
-    const selection = end(e);
-    if (!selection || draft?.mode !== "cars") return;
-    const box = selectedBox(...selection, draft.found);
-    if (box) choose(box);
-  }
-
-  const [x, y, width, height] = drag ? dragBox(...drag) : [];
   return (
     <svg
       viewBox={`0 0 ${status.width} ${status.height}`}
       className={mode ? "marking" : ""}
       onPointerDown={down}
-      onPointerMove={move}
-      onPointerUp={up}
-      onPointerCancel={interrupted}
-      onLostPointerCapture={interrupted}
     >
       <polygon
         className="liveArea"
@@ -129,28 +63,6 @@ export default function CameraOverlay({
       {points.map(([x, y], i) => (
         <circle key={i} cx={x} cy={y} r={5} className="livePoint" />
       ))}
-
-      {draft?.mode === "cars" ? (
-        <>
-          {draft.found.map((box, i) => (
-            <Outline key={i} box={box} />
-          ))}
-          {draft.picks.map(({ bbox }, i) => (
-            <Outline key={i} box={bbox} color={colors[i % colors.length]} />
-          ))}
-          {drag && (
-            <rect
-              className="liveFound"
-              x={x}
-              y={y}
-              width={width}
-              height={height}
-            />
-          )}
-        </>
-      ) : (
-        <TrackedCars status={status} />
-      )}
     </svg>
   );
 }

@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useExclusive } from "../useExclusive";
-import { maxCars } from "../analysis/selection";
 import CameraTools from "./CameraTools";
 import { tr } from "../locale/Language";
 import { api } from "../api";
@@ -13,8 +12,6 @@ import CameraOverlay from "./CameraOverlay";
 import "./live.css";
 import {
   colors,
-  pickCar,
-  type Box,
   type Point,
   type Status,
   type CameraDraft,
@@ -31,7 +28,7 @@ import CameraBoard from "./CameraBoard";
 import { useCaptureView } from "./useCaptureView";
 import { useCameraPreview } from "./useCameraPreview";
 
-/** Live video, marks and provisional lap times for one open session. */
+/** Live video for one open session: a manual recording, or marks and automatic timing. */
 export default function LiveCamera(props: CameraProps) {
   const { session, done } = props;
   const { busy, exclusive } = useExclusive();
@@ -52,7 +49,6 @@ export default function LiveCamera(props: CameraProps) {
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<CameraDraft>();
   const mode = draft?.mode;
-  const picks = draft?.mode === "cars" ? draft.picks : [];
   const { panel, controls } = useCaptureView(
     status,
     retrying,
@@ -60,8 +56,8 @@ export default function LiveCamera(props: CameraProps) {
     busy || !!mode,
   );
   const previewId = status?.preview_id;
-  const { picture, shown, pause, ready } = useCameraPreview(
-    live && !panel && !busy && mode !== "cars",
+  const { picture, pause, ready } = useCameraPreview(
+    live && !panel && !busy,
     status?.capture_id,
     previewId,
   );
@@ -123,21 +119,10 @@ export default function LiveCamera(props: CameraProps) {
 
   function enter(next?: Mode) {
     setError("");
-    if (next !== "cars") return setDraft(next && { mode: next, points: [] });
-
-    // Keep the candidates with the frozen frame, even across a late response.
-    pause();
-    const selection: CameraDraft = { mode: "cars", found: [], picks: [] };
-    setDraft(selection);
-    const { connection, frame } = shown.current;
-    void act(async () => {
-      const found = await api<Box[]>(`/live/find?connection=${connection}&frame=${frame}`, { headers });
-      setDraft((current) => current === selection ? { ...selection, found } : current);
-    });
+    setDraft(next && { mode: next, points: [] });
   }
 
   function viewPath(path: "/track" | "/marks", query: URLSearchParams) {
-    if (previewId) query.set("preview_id", previewId);
     return query.size ? path + "?" + query : path;
   }
 
@@ -147,10 +132,6 @@ export default function LiveCamera(props: CameraProps) {
     if (status?.run_id && marks.area.length >= 3 && marks.finish.length === 2)
       query.set("begin", "true");
     updateCamera(viewPath("/marks", query), marks, "PUT", enter);
-  }
-
-  function startTiming() {
-    updateCamera("/cars", { ...shown.current, cars: picks }, "POST", enter);
   }
 
   function detectTrack() {
@@ -182,17 +163,6 @@ export default function LiveCamera(props: CameraProps) {
     // The server can retire the frame source before the save response arrives.
     pause();
     void act(() => finishCapture(save));
-  }
-
-  function choose(bbox: Box) {
-    setDraft((current) => {
-      if (current?.mode !== "cars") return current;
-      const { picks } = current;
-      const remaining = picks.filter((pick) => pick.bbox.join() !== bbox.join());
-      if (remaining.length < picks.length) return { ...current, picks: remaining };
-      if (picks.length >= maxCars) return current;
-      return { ...current, picks: [...picks, pickCar(bbox, status?.roster, picks)] };
-    });
   }
 
   if (status === null)
@@ -234,7 +204,6 @@ export default function LiveCamera(props: CameraProps) {
         status={status}
         live={previewId ? visible : live && !status.retrying_camera}
         busy={busy}
-        marking={!!mode}
         stale={retrying}
         record={startRecording}
         stop={stop}
@@ -267,7 +236,7 @@ export default function LiveCamera(props: CameraProps) {
             disabled={busy}
           />
         )}
-      {!panel && visible && !mode && (
+      {!panel && status.automatic && visible && !mode && (
         <CameraGuide
           status={status}
           busy={busy}
@@ -289,7 +258,7 @@ export default function LiveCamera(props: CameraProps) {
                   role="img"
                   aria-label={status.device ? "Windows camera" : "Phone camera"}
                 />
-                {visible && (
+                {status.automatic && visible && (
                   <CameraOverlay
                     key={mode ?? "watch"}
                     status={status}
@@ -297,13 +266,13 @@ export default function LiveCamera(props: CameraProps) {
                     draft={draft}
                     setDraft={setDraft}
                     saveMarks={saveMarks}
-                    choose={choose}
                     chooseCar={chooseCar}
                   />
                 )}
               </div>
             )}
-            {visible ? (
+            {!visible && <CameraConnection status={status} />}
+            {visible && status.automatic && (
               <CameraTools
                 status={status}
                 busy={busy}
@@ -311,10 +280,7 @@ export default function LiveCamera(props: CameraProps) {
                 enter={enter}
                 arm={() => updateCamera("/arm")}
                 saveArea={(area) => saveMarks({ area, finish: status.finish })}
-                startTiming={startTiming}
               />
-            ) : (
-              <CameraConnection status={status} />
             )}
           </div>
           <div className="liveBoard">
@@ -329,11 +295,7 @@ export default function LiveCamera(props: CameraProps) {
                 }))}
               />
             )}
-            <CameraBoard
-              status={status}
-              picks={picks}
-              setPicks={(picks) => draft?.mode === "cars" && setDraft({ ...draft, picks })}
-            />
+            <CameraBoard status={status} />
           </div>
         </div>
       )}

@@ -1,6 +1,4 @@
 import type { Choice, Track } from "./LiveMetric";
-import { nextCarId } from "../analysis/selection.ts";
-import { dragBox } from "../box.ts";
 import type { Car, Point } from "../types";
 export type { Point } from "../types";
 export type Box = Car["bbox"];
@@ -56,16 +54,13 @@ export type Status = {
   area: Point[];
   finish: Point[];
   cars: LiveCar[];
-  roster?: { id: number; name: string; count: number }[];
   unlinked_clips?: string[];
   tracking: boolean;
-  behind: number;
   error: string;
   recordings: number;
 };
-export type CameraDraft =
-  | { mode: "area" | "finish"; points: Point[] }
-  | { mode: "cars"; found: Box[]; picks: Car[] };
+/** Marks drawn for automatic timing and not yet saved. */
+export type CameraDraft = { mode: "area" | "finish"; points: Point[] };
 export type Mode = CameraDraft["mode"];
 
 export const policies = {
@@ -84,38 +79,18 @@ export const colors = [
   "#ceacff",
 ];
 
-export function pickCar(
-  bbox: Box,
-  roster: Status["roster"],
-  picks: Car[],
-  resume?: number,
-): Car {
-  const existing = roster?.find((car) => car.id === resume);
-  if (existing) return { id: existing.id, name: existing.name, bbox };
-  const id = nextCarId([...(roster ?? []), ...picks]);
-  if (id <= 99) return { id, name: "Car " + id, bbox };
-  // At the server ID limit, require an explicit choice of an existing car.
-  return { id: 0, name: "", bbox };
-}
-
 const hints = {
   area: "Click around the outside of the track, then choose Save area.",
   finish: "Click both ends of the finish line.",
-  cars: "Click each car to time, or drag a box around it.",
 };
 const confirmMarks = "Confirm the track area and finish line before starting.";
 
 export function cameraHint(s: Status, mode?: Mode) {
   if (mode) return hints[mode];
   if (s.track || s.selected_only || (s.run_id && s.tracking)) return "";
-  if (s.preview_id) return "Preview only. Start recording to save a run.";
   if (s.state === "live" && !s.finish.length)
     return "Mark the track area and the finish line first.";
-  if (s.automatic)
-    return s.tracking ? "Automatic timing saves as you drive." : confirmMarks;
-  if (s.state === "live" && !s.tracking)
-    return "Let the cars drive a lap, then choose Select cars.";
-  return "";
+  return s.tracking ? "Automatic timing saves as you drive." : confirmMarks;
 }
 
 export function cameraLabel(s: Status, visible = true) {
@@ -172,32 +147,12 @@ export function setupHint(s: Status) {
     return "Grid found. Mark the track area in the camera picture.";
   if (!s.finish.length)
     return "Check the outline and mark the finish line in the camera picture.";
-  if (s.preview_id) return "Start recording when ready.";
-  return s.automatic
-    ? "Check the marks, then find cars."
-    : "Select cars to start timing.";
+  return "Check the marks, then find cars.";
 }
 
 export function emptyBoard(s: Status) {
   if (s.track || s.selected_only || identifyingCount(s)) return "";
   if (s.automatic) return s.tracking ? "Waiting for cars…" : confirmMarks;
-  if (s.preview_id)
-    return "You can check the camera angle and mark the track without recording.";
-  return "Lap times appear here once cars are selected.";
-}
-
-export function selectedBox(start: Point, end: Point, found: Box[]) {
-  const box = dragBox(start, end);
-  if (box[2] >= 6 && box[3] >= 6) return box;
-  let nearest: Box | undefined;
-  let distance = Infinity;
-  for (const candidate of found) {
-    const [x, y, w, h] = candidate;
-    const d = Math.hypot(x + w / 2 - end[0], y + h / 2 - end[1]);
-    if (d >= distance) continue;
-    distance = d;
-    nearest = candidate;
-  }
-  if (nearest && distance < Math.max(30, nearest[2], nearest[3]))
-    return nearest;
+  // A manual capture only records. The saved Run is tracked afterwards.
+  return s.preview_id ? "Preview only. Start recording to save a run." : "";
 }

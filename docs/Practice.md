@@ -81,11 +81,10 @@ Choose **Manual recording** to record one Run. Studio can use a built in camera 
 
 1. Create or open a Session. Choose **Live camera**. Opening the list does not start recording.
 2. Select the device under **Windows camera**. Use **Refresh** after plugging in a camera. Choose **Open camera** to preview. Choose **Start recording** when ready. A short pause is possible as Studio reopens the device for silent video. Preview time is excluded. Studio tries 1280 × 720 at 30 fps first, then the device default.
-3. For provisional timing, mark the **Track area** and choose **Save area**. Click **Finish line** and select both ends across one lane. Check these marks whenever the camera moves.
-4. Let the cars drive a lap. Choose **Select cars** and click each moving car or drag a box around it. When reselecting, use **Resume car** to pick an earlier car by number and lap count. A new identity starts with zero laps. Changing the track clears this manual roster. Choose **Start timing**. You can record without timing.
-5. After at least two seconds, choose **Stop and save run**. Open the new Run for calibration, tracking and final analysis. Live times are provisional. **Discard** removes the unsaved recording.
+3. A manual recording has no live lap times and no track marks. Use [automatic practice timing](#automatic-practice-timing) to time while driving.
+4. After at least two seconds, choose **Stop and save run**. Open the new Run for calibration, tracking and analysis. **Discard** removes the unsaved recording.
 
-If the list is empty, check the cable and Windows camera privacy settings for desktop apps. Close other camera apps and refresh. If the camera disconnects during preview, wait for the new picture and check the framing. Mark the area and finish again before timing. The preview reconnects automatically. Starting a recording deliberately keeps the marks and starts a fresh clock. If the camera disconnects during a manual recording, save the available video before reconnecting. Saving requires at least two seconds of recording.
+If the list is empty, check the cable and Windows camera privacy settings for desktop apps. Close other camera apps and refresh. If the camera disconnects during preview, wait for the new picture and check the framing. The preview reconnects automatically. Starting a recording starts a fresh clock. If the camera disconnects during a manual recording, save the available video before reconnecting. Saving requires at least two seconds of recording.
 
 For a phone, choose **Connect a phone** and use the displayed RTMP settings on a trusted network. Keep the stream key private. Only this option opens a network receiver. A local Windows camera needs no phone or network connection.
 

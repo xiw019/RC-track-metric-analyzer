@@ -1,13 +1,49 @@
-import { CarTimes, timingNote } from "./CameraBoard";
+import { seconds } from "../lapStats";
+import { timingNote } from "./CameraBoard";
 import {
   colors,
   freeSpace,
   hasRecentFrame,
   identifyingCount,
   policies,
+  type LiveCar,
   type Status,
 } from "./cameraState";
 import "./timingBoard.css";
+
+function CarTimes({ car, color }: { car: LiveCar; color: string }) {
+  const last = car.laps.at(-1);
+  return (
+    <article>
+      <h3>
+        <i style={{ background: color }} />
+        <span translate="no">{car.name}</span>
+        <small>
+          <span>{car.count ?? car.laps.length}</span> laps
+        </small>
+      </h3>
+      <small>Last lap</small>
+      <strong className="liveLast">
+        {last?.estimated && "≈ "}
+        {seconds(last?.time)}
+      </strong>
+      <dl>
+        <div>
+          <dt>Current lap</dt>
+          <dd>{seconds(car.current, 1)}</dd>
+        </div>
+        <div>
+          <dt>Best lap</dt>
+          <dd className="liveBest">{seconds(car.best)}</dd>
+        </div>
+      </dl>
+      {car.review && <small className="liveWarn">Check identity</small>}
+      {!car.position?.observed && (
+        <small className="liveWarn">Out of view</small>
+      )}
+    </article>
+  );
+}
 
 const localClock = new Intl.DateTimeFormat("en-GB", { timeStyle: "medium" });
 
@@ -50,7 +86,7 @@ export default function TimingBoard({
       ) : (
         <div className="liveBoard timingCars">
           {cars.map(({ car, color }) => (
-            <CarTimes key={car.id} car={car} color={color} focused />
+            <CarTimes key={car.id} car={car} color={color} />
           ))}
           {!cars.length && !identifyingCount(status) && (
             <p>
