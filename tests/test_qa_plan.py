@@ -147,6 +147,8 @@ class PlanTests(unittest.TestCase):
             ("tests/pressure_trace.py", "pressure_trace"),
             ("src/live/receiver.py", "practice_pressure"),
             ("src/web/services/practice_writer.py", "pressure_trace"),
+            ("src/analysis/metrics.py", "chrono"),
+            ("src/analysis/metrics.py", "live_track"),
             ("src/web/measurements.py", "session_laps"),
             ("src/web/measurements.py", "drivable"),
             ("src/web/measurements.py", "track_alignment"),

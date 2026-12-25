@@ -6,6 +6,7 @@ import secrets
 import cv2
 import numpy as np
 
+from ..analysis.metrics import CHORD, LIVE_GAP, Chord, floor_points
 from ..core.grid_detection import detect_grid, grid_attempts
 from ..core.tile_fit import camera_pixels, fit_tiles
 from ..core.track_limits import detect_limits
@@ -125,11 +126,7 @@ class TrackMap:
     def project(self, points):
         if not points:
             return []
-        xy = np.float64(points).reshape(-1, 1, 2)
-        if self.lens:
-            k = np.float64(self.lens['K'])
-            xy = cv2.undistortPoints(xy, k, np.float64(self.lens['D']), P=k)
-        return cv2.perspectiveTransform(xy, self.matrix)[:, 0].round(2).tolist()
+        return floor_points(points, self.matrix, self.lens).round(2).tolist()
 
     def describe(self, status):
         positions = {}
@@ -145,11 +142,11 @@ class TrackMap:
             if recent and car['position'] and car['position']['observed']:
                 xy = self.project([p for t, p in recent])
                 trails[str(car['id'])] = xy
-                if len(xy) > 1:
-                    elapsed = recent[-1][0] - recent[-2][0]
-                    if 0 < elapsed < .25:
-                        car['speed'] = round(float(np.linalg.norm(np.subtract(xy[-1], xy[-2])))
-                                             / self.ppm / elapsed * 3.6, 2)
+                chord = Chord(LIVE_GAP)
+                for (t, _), point in zip(recent[-CHORD - 1:], xy[-CHORD - 1:]):
+                    speed, _ = chord.push(t, (point[0] / self.ppm, point[1] / self.ppm))
+                if speed is not None:
+                    car['speed'] = round(speed, 2)
         return dict(state='ready', id=self.id, reviewed=self.reviewed, width=self.width, height=self.height,
                     ppm=self.ppm, positions=dict(zip(positions, points)), trails=trails,
                     finish=self.project(status['finish']))

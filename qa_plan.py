@@ -103,7 +103,7 @@ RULES = (
     ("src/live/clips.py src/web/routes/live.py src/web/services/practice_*.py "
      "src/web/services/recording_store.py src/web/services/run_analysis.py src/core/video_frames.py",
      "practice_video"),
-    ("src/web/services/run_analysis.py", "practice live_track review_boundaries"),
+    ("src/web/services/run_analysis.py src/analysis/metrics.py", "practice live_track review_boundaries"),
     ("src/live/session.py src/live/continuous.py src/web/routes/live.py src/web/routes/activities.py "
      "src/web/services/practice_*.py src/web/services/activity_catalogue.py src/web/services/vehicle_library.py",
      "live_review"),
@@ -121,7 +121,7 @@ RULES = (
      "src/web/services/activity_catalogue.py src/web/services/activity_workspace.py "
      "src/web/routes/track_library.py src/web/services/track_library.py", ACTIVITY),
     ("src/analysis/*.py src/web/measurements.py src/web/services/result_service.py "
-     "src/web/routes/exports.py src/web/routes/results.py src/core/bird.py src/core/chrono.py "
+     "src/web/routes/exports.py src/web/routes/results.py src/core/bird.py "
      "src/core/lap_detector.py src/web/services/report_projection.py",
      RESULTS + " offline_report report_reopen"),
     ("src/web/services/recording_store.py src/web/routes/calibration.py src/web/routes/recordings.py",

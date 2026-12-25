@@ -3,9 +3,9 @@
 import json
 import math
 
-import cv2
 import numpy as np
 
+from ...analysis.metrics import LIVE_GAP, Chord, floor_points
 from . import practice_video
 from .activity_catalogue import VISIBLE_RUNS, NotFound
 
@@ -80,29 +80,21 @@ def lap_trace(rows, start, geometry):
     """Use capture timestamps. Never infer physical speed from unscaled pixels."""
     if not rows:
         return dict(points=[])
-    values = np.float64(rows)
-    xy = np.ascontiguousarray(values[:, 1:].reshape(-1, 1, 2))
+    xy = np.float64([row[1:] for row in rows])
     calibrated = geometry and 'matrix' in geometry
     if calibrated:
-        lens = geometry['lens']
-        if lens:
-            k = np.float64(lens['K'])
-            xy = cv2.undistortPoints(xy, k, np.float64(lens['D']), P=k)
-        xy = cv2.perspectiveTransform(xy, np.float64(geometry['matrix']))
+        xy = floor_points(xy, geometry['matrix'], geometry['lens'])
+    scale = geometry['ppm'] if calibrated else 1
+    chord = Chord(LIVE_GAP)
     points = []
-    first = 0
     step = max(1, math.ceil(len(rows) / 600))
-    for i, (at, x, y) in enumerate(rows):
-        if i and at - rows[i-1][0] > .2:
-            first = i
-        if i % step and i != len(rows)-1 and first != i:
+    for i, row in enumerate(rows):
+        speed, _ = chord.push(row[0], xy[i] / scale)
+        first = len(chord.window) == 1
+        if i % step and i != len(rows)-1 and not first:
             continue
-        speed = None
-        origin = max(first, i - 4)
-        if calibrated and origin < i:
-            metres = math.dist(xy[i, 0], xy[origin, 0]) / geometry['ppm']
-            speed = round(3.6 * metres / (at - rows[origin][0]), 3)
-        points.append([round(at-start, 4), speed, *xy[i, 0].round(2).tolist(), first == i])
+        points.append([round(row[0]-start, 4), round(speed, 3) if calibrated and speed is not None else None,
+                       *xy[i].round(2).tolist(), first])
     return dict(points=points, view=geometry and geometry['id'],
                 width=geometry['width'] if geometry else 1280,
                 height=geometry['height'] if geometry else 720,
