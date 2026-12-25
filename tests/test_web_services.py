@@ -20,6 +20,7 @@ from src.web.schemas import AnalysisOptions
 from src.web.services.activity_catalogue import CatalogueUnavailable
 from src.web.services.activity_workspace import ActivityWorkspace
 from src.web.services.recording_store import RecordingStore
+from src.web.services.result_service import Measured
 from run_fixture import publish_tracks, stub_link
 from src.web.services.tracking_jobs import TrackingJobs
 from src.core.tracking_samples import append_samples
@@ -87,7 +88,8 @@ class ServiceTests(unittest.TestCase):
             catalogue = self.store.recording('driver', key).catalogue
             with catalogue.transaction(write=True) as db:
                 db.execute(f"CREATE TRIGGER stop {failure} BEGIN SELECT RAISE(ABORT, 'stopped'); END")
-            with patch('src.web.services.result_service._lap_rows', return_value=[(1, 1, 2., 1., 1., False)]), \
+            with patch('src.web.services.result_service._measured',
+                       return_value=Measured([(1, 1, 2., 1., 1., False, 0, None)], [], None)), \
                     self.assertRaises(CatalogueUnavailable):
                 publish_tracks(self.store, 'driver', key, tracks)
             with catalogue.transaction(write=True) as db:

@@ -35,7 +35,7 @@ def seed(workspace, count, published):
                            ((f'analysis-{link}', link) for link in links))
             db.executemany("INSERT INTO analysis_track(analysis, track, name, first, last) VALUES(?,1,'Racer',0,8999)",
                            ((f'analysis-{link}',) for link in links))
-            db.executemany('INSERT INTO lap VALUES(?,1,?,?,15,?,0)',
+            db.executemany('INSERT INTO lap VALUES(?,1,?,?,15,?,0,0,NULL)',
                            ((f'analysis-{link}', i, i * 15, (i - 1) * 15) for link in links for i in range(1, 21)))
     return runs
 

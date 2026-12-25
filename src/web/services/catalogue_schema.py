@@ -32,18 +32,22 @@ def install(db):
         id TEXT NOT NULL PRIMARY KEY,
         source TEXT NOT NULL UNIQUE REFERENCES recording_views(id) ON DELETE CASCADE,
         fps REAL NOT NULL, laps_setup INTEGER, edits INTEGER NOT NULL DEFAULT 0,
-        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)''')
+        created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, length REAL)''')
     # Rows keep the order of the samples file. first and last bound the observed
-    # frames. alias is a display override.
+    # frames. alias is a display override. summary is the JSON of metrics.car_summary,
+    # written with the laps. length on the analysis is the lap length in metres that
+    # the sectors divide, when laps could be aligned by distance.
     db.execute('''CREATE TABLE analysis_track (
         analysis TEXT NOT NULL REFERENCES analysis(id) ON DELETE CASCADE, track INTEGER NOT NULL,
-        name TEXT, alias TEXT, first INTEGER, last INTEGER,
+        name TEXT, alias TEXT, first INTEGER, last INTEGER, summary TEXT,
         PRIMARY KEY(analysis, track))''')
     # Seconds on the source clock, measured with setup revision analysis.laps_setup.
-    # A lap ends at its crossing, like a Live passage.
+    # A lap ends at its crossing, like a Live passage. missed counts frames without
+    # an observation. sectors is a JSON list of three durations or NULL.
     db.execute('''CREATE TABLE lap (
         analysis TEXT NOT NULL, track INTEGER NOT NULL, number INTEGER NOT NULL,
         at REAL NOT NULL, duration REAL NOT NULL, started REAL NOT NULL, estimated INTEGER NOT NULL,
+        missed INTEGER NOT NULL, sectors TEXT,
         PRIMARY KEY(analysis, track, number),
         FOREIGN KEY(analysis, track) REFERENCES analysis_track(analysis, track) ON DELETE CASCADE) WITHOUT ROWID''')
     db.execute('''CREATE TABLE activity_trash (
@@ -103,7 +107,10 @@ def _journal(db):
         FOREIGN KEY(session, id) REFERENCES runs(session, id))""")
     db.execute("""CREATE TABLE stints (
         id TEXT PRIMARY KEY, run TEXT NOT NULL REFERENCES practice_runs(id), vehicle INTEGER, started REAL, seen REAL,
-        profile TEXT, reason TEXT)""")
+        profile TEXT, reason TEXT, summary TEXT)""")
+    # One lap of a Stint. It started at at - duration and is never estimated, because
+    # the Live clock does not time across a gap. The writer stores the Stint's
+    # metrics.car_summary in stints.summary with each passage.
     db.execute("""CREATE TABLE passages (
         stint TEXT NOT NULL REFERENCES stints(id), number INTEGER, at REAL, duration REAL, PRIMARY KEY(stint, number))""")
     db.execute("""CREATE TABLE positions (

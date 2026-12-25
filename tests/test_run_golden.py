@@ -117,6 +117,19 @@ class RecordedGoldenTests(unittest.TestCase):
         self.assertAlmostEqual(entry['laps'][0]['start'], LEAD / FPS)
         self.assertAlmostEqual(entry['laps'][-1]['end'], (LEAD + sum(PERIODS)) / FPS)
 
+    def test_publication_stores_the_summary_sectors_and_lap_length(self):
+        with ActivityWorkspace(RecordingStore(self.root), 'local').catalogue.transaction() as db:
+            (summary,), = db.execute('SELECT summary FROM analysis_track').fetchall()
+            length, = db.execute('SELECT length FROM analysis').fetchone()
+            laps = db.execute('SELECT duration, missed, sectors FROM lap ORDER BY number').fetchall()
+        car, = self.report['cars']
+        self.assertEqual(json.loads(summary), car['summary'])
+        self.assertAlmostEqual(length, self.report['chrono']['length'])
+        self.assert_laps([lap[0] for lap in laps])
+        for duration, missed, sectors in laps:
+            self.assertEqual(missed, 0)
+            self.assertAlmostEqual(sum(json.loads(sectors)), duration, delta=.01)
+
     def test_report_measures_the_fixture_in_metres(self):
         car, = self.report['cars']
         self.assert_laps([lap['lap_time'] for lap in car['laps']])

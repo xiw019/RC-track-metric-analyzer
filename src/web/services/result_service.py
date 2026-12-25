@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 import numpy as np
 
+from ...analysis.metrics import car_summary
 from ...core.bird import ProjectionInputs, TrackPlane
 from ...core.drivable import mask_origin
 from ..measurements import analyse, matrix_for, measure_samples
@@ -22,6 +23,15 @@ from .report_projection import load_projection, projection_key, save_projection
 
 
 @dataclass(frozen=True, slots=True)
+class Measured:
+    """What one analysis stores for one setup revision: its laps and the summary of each car."""
+
+    laps: list[tuple]
+    summaries: list[tuple[str, int]]
+    length: float | None
+
+
+@dataclass(frozen=True, slots=True)
 class Publication:
     """Samples written once under a new analysis id. Only a committed row makes them readable."""
 
@@ -30,36 +40,49 @@ class Publication:
     fps: float
     tracks: list[tuple]
     setup: int
-    laps: list[tuple] | None
+    laps: Measured | None
 
     def discard(self) -> None:
         self.source.tracks_file(self.id).unlink(missing_ok=True)
 
 
-def _lap_rows(result) -> list[tuple]:
-    return [(car['id'], lap['lap_number'], lap['end_time'], lap['lap_time'], lap['start_time'],
-             bool(lap.get('estimated'))) for car in result['cars'] for lap in car['laps']]
+def _measured(result) -> Measured:
+    aligned = result['chrono']['cars']
+    laps = []
+    for car in result['cars']:
+        sectors = aligned[str(car['id'])]['laps']
+        for lap in car['laps']:
+            split = sectors.get(str(lap['lap_number']))
+            laps.append((car['id'], lap['lap_number'], lap['end_time'], lap['lap_time'], lap['start_time'],
+                         bool(lap.get('estimated')), lap['missing_frames'], split and json.dumps(split['sectors'])))
+    return Measured(laps, [(json.dumps(car['summary']), car['id']) for car in result['cars']],
+                    result['chrono'].get('length'))
 
 
-def _write_laps(db, analysis: str, setup: str, laps: list[tuple]) -> None:
+def _write_laps(db, analysis: str, setup: str, measured: Measured) -> None:
     db.execute('DELETE FROM lap WHERE analysis=?', (analysis,))
-    db.executemany('INSERT INTO lap VALUES(?,?,?,?,?,?,?)', [(analysis, *lap) for lap in laps])
-    db.execute('UPDATE analysis SET laps_setup=? WHERE id=?', (setup, analysis))
+    db.executemany('INSERT INTO lap VALUES(?,?,?,?,?,?,?,?,?)', [(analysis, *lap) for lap in measured.laps])
+    db.executemany('UPDATE analysis_track SET summary=? WHERE analysis=? AND track=?',
+                   [(summary, analysis, track) for summary, track in measured.summaries])
+    db.execute('UPDATE analysis SET laps_setup=?, length=? WHERE id=?', (setup, measured.length, analysis))
 
 
 def saved_cars(db, analyses: list[str]) -> dict[str, list[dict]]:
     """Read the lap lists of the given analyses in two queries, without opening their samples."""
     keys = json.dumps(analyses)
     cars = {}
-    for analysis, track, name, alias in db.execute(
-            """SELECT analysis, track, name, alias FROM analysis_track
+    for analysis, track, name, alias, summary in db.execute(
+            """SELECT analysis, track, name, alias, summary FROM analysis_track
                WHERE analysis IN (SELECT value FROM json_each(?)) ORDER BY rowid""", (keys,)):
-        cars.setdefault(analysis, {})[track] = dict(track=track, name=alias or name or f'#{track}', laps=[])
-    for analysis, track, number, at, duration, started, estimated in db.execute(
-            """SELECT analysis, track, number, at, duration, started, estimated FROM lap
+        cars.setdefault(analysis, {})[track] = dict(
+            track=track, name=alias or name or f'#{track}', laps=[],
+            summary=json.loads(summary) if summary else car_summary([]))
+    for analysis, track, number, at, duration, started, estimated, missed, sectors in db.execute(
+            """SELECT analysis, track, number, at, duration, started, estimated, missed, sectors FROM lap
                WHERE analysis IN (SELECT value FROM json_each(?)) ORDER BY analysis, track, number""", (keys,)):
-        cars[analysis][track]['laps'].append(dict(number=number, duration=duration, estimated=bool(estimated),
-                                                  start=started, end=at))
+        cars[analysis][track]['laps'].append(dict(
+            number=number, duration=duration, estimated=bool(estimated), start=started, end=at,
+            missed=missed, sectors=sectors and json.loads(sectors)))
     return {analysis: list(cars.get(analysis, {}).values()) for analysis in analyses}
 
 
@@ -100,7 +123,7 @@ class ResultService:
                         return None
                     plane = _plane(source, raw, setup)
                     save_projection(source, projection_key(source, raw, setup), plane.ground)
-                laps = _lap_rows(analyse(raw, setup.calibration, plane))
+                laps = _measured(analyse(raw, setup.calibration, plane))
             except (ValueError, OSError, TypeError, KeyError, IndexError, ArithmeticError, cv2.error):
                 return None
         return laps
@@ -144,18 +167,18 @@ class ResultService:
         self.refresh_laps(recording)
         return saved
 
-    def _laps(self, source: ReportSource, raw: dict, setup: Setup) -> list[tuple] | None:
+    def _laps(self, source: ReportSource, raw: dict, setup: Setup) -> Measured | None:
         """Laps for one setup. None leaves them pending until the video can supply geometry."""
         cal = setup.calibration
         try:
             if not cal:
-                return _lap_rows(analyse(raw, None, timing=setup.timing))
+                return _measured(analyse(raw, None, timing=setup.timing))
             try:
                 projection = load_projection(source, raw, setup)
             except HTTPException:
                 # Aligning frames decodes the video. A setup edit leaves that to the report read.
                 return None
-            return _lap_rows(analyse(raw, cal, projection))
+            return _measured(analyse(raw, cal, projection))
         except (ValueError, OSError, TypeError, KeyError, IndexError, ArithmeticError, cv2.error):
             # The report read explains what is wrong with these samples or this calibration.
             return None
@@ -201,7 +224,7 @@ class ResultService:
         source.snapshot(versions.setup, versions.tracks)
         if not pinned.published and 'bird_error' not in result:
             # Only a calibration whose geometry needed the video can still be pending here.
-            self._save_laps(source, pinned, _lap_rows(result))
+            self._save_laps(source, pinned, _measured(result))
         return body, versions
 
     def _summary(self, source, setup, tracks):

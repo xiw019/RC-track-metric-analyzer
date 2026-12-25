@@ -84,7 +84,7 @@ class PracticeStorageTests(unittest.TestCase):
         library.move([StintMove(stint=first, previous=number, target=None, revision=1)])
         ids = [f'{i:024x}' for i in reversed(range(501))]
         with self.catalogue.transaction(write=True) as db:
-            db.executemany("INSERT INTO stints VALUES(?,?,?,3,23,'null','absent')",
+            db.executemany("INSERT INTO stints VALUES(?,?,?,3,23,'null','absent',NULL)",
                            ((key, run, number) for key in ids))
             for key in ids:
                 practice_identity.add_track(db, key, 3, 'recall', None)

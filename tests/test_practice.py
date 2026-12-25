@@ -492,6 +492,13 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(departed['reason'], 'absent')
         self.assertEqual(active['run'], departed['run'])
         self.assertEqual(len(active['laps']), board[0]['count'])
+        # Each crossing stored the summary that standings and the Run metrics load.
+        summary = active['summary']
+        self.assertEqual((summary['laps'], summary['last']), (board[0]['count'], active['laps'][-1]['duration']))
+        self.assertAlmostEqual(summary['best'], board[0]['best'])
+        self.assertAlmostEqual(summary['average'], 2, places=2)
+        self.assertGreater(summary['consistency'], 99)
+        self.assertEqual(departed['summary']['laps'], len(departed['laps']))
         self.assertEqual(engine.step(51, []), [])
         self.assertFalse(engine.stints)
         engine.close('stopped')
