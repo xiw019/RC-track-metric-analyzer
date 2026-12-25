@@ -1241,6 +1241,7 @@ export const zh: Readonly<Record<string, string>> = {
   "Gap to the reference lap": "与参考圈的差距",
   "Gap to the fastest lap": "与最快圈的差距",
   "Finish line chosen automatically at the entry of the longest straight.": "已自动选择终点线：最长直道的入口。",
+  "Studio chooses a finish line once a car completes a circuit.": "车辆跑完一圈后，系统会自动选择终点线。",
   "Use automatic line": "使用自动终点线",
   "Studio will choose the line at the entry of the longest straight.": "系统将自动选择终点线：最长直道的入口。",
   "Finish line cleared. Studio chooses the line.": "已清除终点线，将由系统自动选择。",

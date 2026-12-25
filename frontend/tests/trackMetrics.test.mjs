@@ -103,9 +103,9 @@ test("The panel names an automatic line and offers the editor only where one exi
   assert.match(html({ ...recorded, finish: { placed: false, default: false } }), /No finish line is set/);
 });
 
-test("A Run that is still timed says that its line is being chosen, as the camera panel does", () => {
+test("A Run that is still timed says that Studio will choose its line", () => {
   const waiting = { ...finishedLive, open: true, finish: { placed: false, default: false } };
-  assert.match(html(waiting), /Choosing a finish line…/);
+  assert.match(html(waiting), /Studio chooses a finish line once a car completes a circuit\./);
   assert.doesNotMatch(html(waiting), /No finish line is set/);
   assert.match(html({ ...waiting, open: false }), /No finish line is set/);
 });

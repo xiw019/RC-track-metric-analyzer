@@ -156,7 +156,7 @@ export default memo(function TrackMetrics({ metrics: { finish, lap_length, open 
     <h2>Track metrics</h2>
     {(finish.default || !finish.placed) && <p className="metricNote" role="status">
       <span>{finish.default ? "Finish line chosen automatically at the entry of the longest straight."
-        : open ? "Choosing a finish line…" : "No finish line is set. Lap times are unavailable."}</span>
+        : open ? "Studio chooses a finish line once a car completes a circuit." : "No finish line is set. Lap times are unavailable."}</span>
       {placeLine && <button onClick={placeLine}>Place the line</button>}
     </p>}
     <Cars rows={rows} unit={unit} length={lap_length} color={color} active={active} openCar={openCar} />
