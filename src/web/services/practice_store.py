@@ -123,8 +123,7 @@ class PracticeStore:
             name = name.strip() or self.catalogue.session(db, self.session).next_run_name()
             run = Run(secrets.token_hex(12), name)
             self.catalogue.append_run(db, self.session, run)
-            db.execute('INSERT INTO practice_runs(id,session,started,marks) VALUES(?,?,0,?)',
-                       (run.id, self.session, json.dumps(dict(scope=scope))))
+            db.execute('INSERT INTO practice_runs(id,session,started) VALUES(?,?,0)', (run.id, self.session))
         self.run, self.scope = run, scope
 
     def end_run(self, reason):

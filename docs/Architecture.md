@@ -552,7 +552,7 @@ users/{owner}/
 
 ## Where to extend the system
 
-* **Another timing source.** Keep provider IDs and clock conversion in an adapter. [SourceLink](../src/domain/activity.py) can describe timing and telemetry. An absent offset means synchronization is unknown. Preserve that state and missing channels. The current attachment API takes video only. See [race data rules](RaceDomain.md).
+* **Another timing source.** Keep provider IDs and clock conversion in an adapter. [SourceLink](../src/domain/activity.py) describes one video file. Give another source its own type and an explicit unknown clock offset, and preserve missing channels. See [race data rules](RaceDomain.md).
 * **Another track surface.** A published outline can contain excluded islands. Tile spacing is optional metadata. The UI publishes calibrated Track Limits. The API also accepts a metric outline without a tile grid. Keep map editing separate from calibration.
 * **Moving a camera.** Preserve each recording's calibration. A future registration should name the source calibration and target revision, then record validated coverage and independent error. Compare spatial traces only after alignment and direction checks. A shared distance axis also needs a common path and timing reference. Follow [the mapping plan](DigitalTrack.md).
 * **Larger libraries.** The dialog loads full catalogues. Measure response size, database reads and render time before introducing pagination. Keep frame arrays out of activity documents and avoid rescanning telemetry for summaries.

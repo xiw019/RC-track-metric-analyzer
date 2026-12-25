@@ -14,7 +14,7 @@ def admit(store, run, at, *vehicle, **admission):
         with store.catalogue.transaction(write=True) as db:
             store.run = Run(secrets.token_hex(12), store.catalogue.session(db, store.session).next_run_name())
             store.catalogue.append_run(db, store.session, store.run)
-            db.execute("INSERT INTO practice_runs(id,session,started,marks) VALUES(?,?,?,'{}')",
+            db.execute("INSERT INTO practice_runs(id,session,started) VALUES(?,?,?)",
                        (store.run.id, store.session, at))
     elif not store.run or store.run.id != run:
         store.run = Run(run, 'Run')

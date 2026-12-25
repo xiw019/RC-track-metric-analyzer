@@ -132,7 +132,7 @@ def _assignments(db):
 
 def _journal(db):
     db.execute("""CREATE TABLE practice_runs (
-        id TEXT PRIMARY KEY, session TEXT NOT NULL, started REAL, marks TEXT,
+        id TEXT PRIMARY KEY, session TEXT NOT NULL, started REAL,
         created TEXT DEFAULT CURRENT_TIMESTAMP, reason TEXT,
         FOREIGN KEY(session, id) REFERENCES runs(session, id))""")
     db.execute("""CREATE TABLE stints (
@@ -147,8 +147,7 @@ def _journal(db):
         stint TEXT, at REAL, x REAL, y REAL, width REAL, height REAL,
         PRIMARY KEY(stint, at)) WITHOUT ROWID""")
     db.execute("""CREATE TABLE practice_clips (
-        name TEXT PRIMARY KEY, session TEXT, run TEXT, started REAL,
-        created TEXT DEFAULT CURRENT_TIMESTAMP, state TEXT)""")
+        name TEXT PRIMARY KEY, session TEXT, run TEXT, started REAL, state TEXT)""")
     db.execute("CREATE INDEX run_session ON practice_runs(session)")
     db.execute("CREATE INDEX stint_run ON stints(run)")
     db.execute("""CREATE TABLE live_geometry (
