@@ -133,6 +133,12 @@ class PracticeStore:
             db.execute('INSERT INTO practice_runs(id,session,started) VALUES(?,?,0)', (run.id, self.session))
         self.run, self.scope = run, scope
 
+    def save_map(self, track):
+        """Keep the overhead picture of a recognized view. Racing lines are drawn on it without a video."""
+        with self.catalogue.transaction(write=True) as db:
+            db.execute('INSERT OR IGNORE INTO track_maps(id, session, circuit, jpeg) VALUES(?,?,?,?)',
+                       (track.id, self.session, _document(track.circuit), track.jpeg))
+
     def end_run(self, reason):
         if self.run:
             with self.catalogue.transaction(write=True) as db:

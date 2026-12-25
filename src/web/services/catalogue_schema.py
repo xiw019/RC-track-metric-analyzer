@@ -141,6 +141,10 @@ def _journal(db):
     db.execute("""CREATE TABLE stints (
         id TEXT PRIMARY KEY, run TEXT NOT NULL REFERENCES practice_runs(id), started REAL, seen REAL,
         profile TEXT, reason TEXT, summary TEXT, projection TEXT, shell INTEGER NOT NULL DEFAULT 0)""")
+    # The overhead picture of a camera view. id is the id in stints.projection, and circuit
+    # is the JSON tile grid and track limits that the client draws the circuit from.
+    db.execute("""CREATE TABLE track_maps (
+        id TEXT PRIMARY KEY, session TEXT NOT NULL, circuit TEXT, jpeg BLOB NOT NULL)""")
     # One lap of a Stint. It started at at - duration and is never estimated, because
     # the Live clock does not time across a gap. The writer stores the Stint's
     # metrics.car_summary in stints.summary with each passage and when the car leaves.

@@ -1,4 +1,6 @@
 import type { ReportOwner } from "../library/recording";
+import type { CircuitView } from "../replay/circuit";
+import type { Point as Pixel } from "../types";
 
 // The Run metrics contract in docs/Architecture.md. A null value cannot be measured.
 export type Summary = {
@@ -64,7 +66,32 @@ export type Trace = {
   height?: number;
   area?: number[][];
   finish?: number[][];
+  /** The server has the overhead picture of this view. */
+  map?: boolean;
+  circuit?: (CircuitView & { outer: Pixel[] }) | null;
+  aligned?: Aligned | null;
 };
+/** 201 readings at equal distances along the reference lap of the view. */
+export type Aligned = {
+  length: number;
+  corners: { name: string; distance: number; at: Pixel }[];
+  time: number[];
+  channels: Record<"speed" | "acceleration" | "lateral" | "longitudinal", (number | null)[]>;
+};
+
+/** The fastest split of each sector, and the lap that set it. */
+export function idealSectors(laps: RunLap[]) {
+  const timed = laps.filter((lap) => lap.sectors);
+  if (!timed.length) return;
+  const best = timed.reduce((a, b) => (b.duration < a.duration ? b : a));
+  return {
+    best,
+    sectors: [0, 1, 2].map((k) => {
+      const from = timed.reduce((a, b) => (b.sectors![k] < a.sectors![k] ? b : a));
+      return { own: best.sectors![k], time: from.sectors![k], from };
+    }),
+  };
+}
 
 // Numbers are anonymous Session cars. Strings are user names or recording aliases.
 type CarLabel = string | number | undefined;

@@ -13,6 +13,69 @@ from ...live.track import floor_metres
 PAD = .5    # s. The G window needs positions on both sides of a reading.
 
 
+def lap_samples(db, stint, start, end):
+    """The view and the measured even samples of one span, as (view, samples, fps)."""
+    row = db.execute('SELECT projection FROM stints WHERE id=?', (stint,)).fetchone()
+    projection = json.loads(row[0]) if row[0] else {}
+    rows = db.execute("""SELECT at, x+width/2, y+height/2 FROM positions
+        WHERE stint=? AND at BETWEEN ? AND ? ORDER BY at""", (stint, start - PAD, end + PAD)).fetchall()
+    floor = floor_metres([row[1:] for row in rows], projection) if rows else None
+    samples, fps = metrics.even_samples([row[0] for row in rows], floor)
+    if floor:
+        metrics.measure(samples, fps, lambda sample, _: sample['world'], True)
+        metrics.acceleration(samples, fps)
+    return projection.get('id') if floor else None, samples, fps
+
+
+def _frames(fps, number, start, end):
+    return dict(lap_number=number, lap_time=end - start, start_frame=int(np.ceil(start * fps)),
+                end_frame=int(np.ceil(end * fps)))
+
+
+def aligned_lap(db, run, stint, number):
+    """Readings of one lap at equal distances along the fastest lap of its view, or None.
+
+    Every lap of a view uses the same reference, so equal indexes are equal places on the track.
+    """
+    reference = db.execute("""SELECT p.stint, p.number FROM passages p JOIN stints s ON s.id=p.stint
+        WHERE s.run=? AND p.sectors IS NOT NULL AND json_extract(s.projection, '$.id') IS
+            (SELECT json_extract(projection, '$.id') FROM stints WHERE id=?)
+        ORDER BY p.duration LIMIT 1""", (run, stint)).fetchone()
+    if not reference:
+        return None
+    laps, measured, reference = {}, {}, tuple(reference)
+    for key in {reference, (stint, number)}:
+        at, duration = db.execute('SELECT at, duration FROM passages WHERE stint=? AND number=?', key).fetchone()
+        _, samples, fps = lap_samples(db, key[0], at - duration, at)
+        lap = _frames(fps, key[1], at - duration, at)
+        series = metrics.lap_series(samples, lap)
+        if series is not None:
+            laps[key], measured[key] = (lap, series), (samples, fps, at - duration)
+    if reference not in laps or (stint, number) not in laps:
+        return None
+    # The corners come from the reference alone, so they do not differ between two laps.
+    base = metrics.align_laps({reference: laps[reference]}, reference)
+    found = metrics.align_laps(laps, reference)
+    lap = found and found['laps'].get((stint, number))
+    if not base or not lap:
+        return None
+    samples, fps, start = measured[stint, number]
+    channels = {name: _along(samples, field, start + lap['time'], fps)
+                for name, field in (('acceleration', 'accel'), ('lateral', 'g_lat'), ('longitudinal', 'g_long'))}
+    return dict(length=base['length'], corners=base['corners'], time=lap['time'].round(4).tolist(),
+                channels=dict(speed=lap['speed'].round(2).tolist(), **channels))
+
+
+def _along(samples, field, times, fps):
+    """A reading at each time. A time without a measured reading beside it has None."""
+    rows = [(s['frame'] / fps, s[field]) for s in samples if s.get(field) is not None]
+    if not rows:
+        return [None] * len(times)
+    at, values = np.array(rows).T
+    near = np.abs(at[np.abs(at[:, None] - times).argmin(axis=0)] - times) <= metrics.LIVE_GAP
+    return [round(float(v), 3) if ok else None for v, ok in zip(np.interp(times, at, values), near)]
+
+
 class LiveMeasures:
     """The measured laps of one capture. Laps align only within one camera view.
 
@@ -25,30 +88,17 @@ class LiveMeasures:
         self.reference = {}  # view: key of the lap that the others align with
         self.until = {}      # stint: capture time up to which G is measured
 
-    def _samples(self, db, stint, start, end):
-        row = db.execute('SELECT projection FROM stints WHERE id=?', (stint,)).fetchone()
-        projection = json.loads(row[0]) if row[0] else {}
-        rows = db.execute("""SELECT at, x+width/2, y+height/2 FROM positions
-            WHERE stint=? AND at BETWEEN ? AND ? ORDER BY at""", (stint, start, end)).fetchall()
-        floor = floor_metres([row[1:] for row in rows], projection) if rows else None
-        samples, fps = metrics.even_samples([row[0] for row in rows], floor)
-        if floor:
-            metrics.measure(samples, fps, lambda sample, _: sample['world'], True)
-            metrics.acceleration(samples, fps)
-        return projection.get('id'), samples, fps
-
     def peak_g(self, db, stint, end, start=float('inf'), *, lap=None):
         """G since the last call. With a lap, also save its sectors and missed frames."""
         since = self.until.get(stint, float('-inf'))
-        view, samples, fps = self._samples(db, stint, min(start, since) - PAD, end + PAD)
+        view, samples, fps = lap_samples(db, stint, min(start, since), end)
         self.until[stint] = end
         if lap:
             self._add(db, view, samples, fps, (stint, lap), start, end)
         return metrics.held([s.get('g_total') for s in samples], [s['frame'] for s in samples], fps)
 
     def _add(self, db, view, samples, fps, key, start, end):
-        lap = dict(lap_number=key[1], lap_time=end - start, start_frame=int(np.ceil(start * fps)),
-                   end_frame=int(np.ceil(end * fps)))
+        lap = _frames(fps, key[1], start, end)
         inside = [s for s in samples if lap['start_frame'] <= s['frame'] < lap['end_frame']]
         db.execute('UPDATE passages SET missed=? WHERE stint=? AND number=?',
                    (sum(not s['observed'] for s in inside), *key))

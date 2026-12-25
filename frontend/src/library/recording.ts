@@ -244,6 +244,9 @@ export async function fetchLap(owner: ReportOwner, lap: Lap, revision: string | 
 export const liveLapPath = ({ sessionId, runId }: ReportOwner, lap: Lap) =>
   `/practice/${sessionId}/runs/${runId}/laps/${lap.id}`;
 
+export const trackMapUrl = ({ sessionId, runId }: ReportOwner, view: string) =>
+  `/api/practice/${sessionId}/runs/${runId}/maps/${view}`;
+
 const emptyCal: Cal = { width: 0.5, height: 0.5, points: [], finish: [] };
 const recordingCal = (video: Video): Cal =>
   video.calibration ?? { ...emptyCal, ...video.timing };

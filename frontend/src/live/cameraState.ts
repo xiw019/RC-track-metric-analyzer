@@ -70,10 +70,10 @@ export type CameraDraft = { mode: "area" | "finish"; points: Point[] };
 export type Mode = CameraDraft["mode"];
 
 export const policies = {
-  photos: "Automatic · timing and car photos",
-  data: "Automatic · data only",
-  activity: "Automatic · driving clips",
-  continuous: "Automatic · all video",
+  data: "No · data and racing lines only",
+  photos: "No · data and car photos",
+  activity: "Yes · while cars drive",
+  continuous: "Yes · all video",
 };
 
 export const colors = [

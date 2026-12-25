@@ -1,12 +1,13 @@
 import type { BirdProjection, Point } from "../types";
 
+export type CircuitView = Pick<BirdProjection, "ppm" | "width" | "height" | "fit" | "gridOrigin">;
 type Rail = { x: number; y: number; vertical: boolean; inferred: boolean };
 type Grid = { cols: number; rows: number; origin: Point; pitch: number };
 export type Circuit = Grid & { rails: Rail[]; tiles: Point[] };
 
 // A floor tile spans half a metre. Keep the same pixel origin as the telemetry.
 export function circuitGrid(
-  view: BirdProjection,
+  view: CircuitView,
   outer?: Point[],
 ): Grid | undefined {
   const { fit, ppm, gridOrigin } = view;

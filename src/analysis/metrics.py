@@ -291,9 +291,9 @@ def _joined(rows):
              for name in ('peak_speed', 'peak_g', 'distance')}
     motion = dict(peak_speed=max(found['peak_speed'], default=None), peak_g=max(found['peak_g'], default=None),
                   distance=sum(found['distance']) if found['distance'] else None)
-    # Sector times share their cuts only within one recording.
+    # Sector times share their cuts only within one recording or one Live Run.
     splits = [lap['sectors'] for lap in laps if lap.get('sectors')]
-    if len({row.get('link') for row in rows}) > 1:
+    if len({(row['run'], row.get('link')) for row in rows}) > 1:
         splits = []
     return car_summary([lap['duration'] for lap in laps if lap['duration'] is not None], motion, sum(map(min, zip(*splits))) if splits else None)
 

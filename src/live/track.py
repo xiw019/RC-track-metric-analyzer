@@ -18,6 +18,7 @@ class Plane:
     matrix: np.ndarray
     lens: dict | None
     corners: np.ndarray
+    fit: dict | None = None
 
 
 def floor_metres(points, projection):
@@ -112,6 +113,10 @@ class TrackMap:
             raise ValueError('Invalid track extent.')
         self.ppm = float(min(800 / span[0], 500 / span[1]))
         self.width, self.height = map(int, np.ceil(span * self.ppm))
+        # The client draws the circuit from the overhead picture and these values, as for a recording.
+        self.circuit = dict(ppm=self.ppm, width=self.width, height=self.height, fit=plane.fit,
+                            gridOrigin=(-low * self.ppm).tolist(),
+                            outer=boundary.tolist()) if limits and plane.fit else None
         transform = np.array([[self.ppm, 0, -low[0] * self.ppm],
                               [0, self.ppm, -low[1] * self.ppm], [0, 0, 1]])
         self.matrix = transform @ plane.matrix
@@ -191,7 +196,7 @@ def _scan(picture, dotted, cancel):
     try:
         matrix, lens, fit = fit_tiles(points, picture.shape[1::-1])
         corners = np.delete(np.float64(points), fit['rejected'], axis=0)[:, 2:] * .5
-        plane = Plane(matrix, lens, corners)
+        plane = Plane(matrix, lens, corners, fit)
         return TrackMap(picture, plane, detect_limits(picture, plane))
     except (ValueError, np.linalg.LinAlgError):
         return None

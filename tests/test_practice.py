@@ -8,12 +8,14 @@ import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import cv2
 import numpy as np
 
 from practice_journal import assign_stint, read_history
+from src.analysis.metrics import car_summary, vehicle_summaries
 from src.domain.activity import ActivitySession
 from src.domain.livery import AppearanceMemory, ReturnConfidence
 from src.analysis.timing import LIVE, Clock, Crossing
@@ -85,7 +87,8 @@ class PracticeTests(unittest.TestCase):
         self.assertAlmostEqual(car['summary']['peak_g'], g, delta=.02)
 
     def test_live_laps_get_sectors_like_a_recording(self):
-        self.store.projection = dict(id='view', ppm=100., matrix=np.eye(3).tolist(), lens=None)
+        self.store.projection = dict(id='view', ppm=100., matrix=np.eye(3).tolist(), lens=None,
+                                     width=1280, height=720, area=[], finish=[])
         engine = Practice(self.store, [(640, 0), (640, 300)])
         # Each lap is a little faster, and uneven capture times must not matter.
         rng, at, turn = np.random.default_rng(1), 0., 0.
@@ -109,6 +112,22 @@ class PracticeTests(unittest.TestCase):
             for sector in lap['sectors']:
                 self.assertAlmostEqual(sector, lap['duration'] / 3, delta=.06)
             self.assertEqual(lap['missed'], 0)
+        # Another lap compares with the fastest one at equal distances.
+        with self.store.catalogue.transaction() as db:
+            stint, = db.execute('SELECT id FROM stints').fetchone()
+        report = RunAnalysis(self.ws, self.key, self.store.run.id)
+        aligned = report.trace(stint, 2)['aligned']
+        self.assertAlmostEqual(aligned['time'][-1], laps[1]['duration'], delta=.05)
+        self.assertAlmostEqual(aligned['channels']['speed'][100], 2 * np.pi * 1.2 / laps[1]['duration'] * 3.6, delta=.3)
+        g = (2 * np.pi / laps[1]['duration'])**2 * 1.2 / 9.80665
+        self.assertTrue(all(abs(value - g) < .1 for value in aligned['channels']['lateral']))
+        self.assertEqual({len(values) for values in aligned['channels'].values()}, {201})
+        self.store.save_map(SimpleNamespace(id='view', circuit=dict(ppm=100.), jpeg=b'overhead'))
+        trace = report.trace(stint, 2)
+        self.assertEqual((trace['map'], trace['circuit']), (True, dict(ppm=100.)))
+        self.assertEqual(report.map('view'), b'overhead')
+        with self.assertRaises(NotFound):
+            report.map('other')
         self.store.end_run('stopped')
         laps, length = saved()
         car, = read_history(self.store)
@@ -117,6 +136,15 @@ class PracticeTests(unittest.TestCase):
         self.assertAlmostEqual(car['summary']['ideal'], sum(map(min, zip(*(lap['sectors'] for lap in laps)))))
         self.assertLessEqual(car['summary']['ideal'], car['summary']['best'] + 1e-6)
         self.assertAlmostEqual(car['summary']['observed'], 1, delta=.01)
+
+    def test_sectors_of_two_live_runs_give_no_common_ideal_lap(self):
+        def row(run, sectors):
+            lap = dict(at=6., duration=sum(sectors), sectors=sectors)
+            return dict(id=run, vehicle_id='car', run=run, laps=[lap], summary=car_summary([lap['duration']]))
+        together, = vehicle_summaries([row('one', [1., 2., 3.]), dict(row('one', [2., 1., 3.]), id='two')])
+        self.assertEqual(together['ideal'], 5)
+        apart, = vehicle_summaries([row('one', [1., 2., 3.]), row('two', [2., 1., 3.])])
+        self.assertIsNone(apart['ideal'])
 
     def test_a_lone_car_hidden_for_a_moment_keeps_its_stint(self):
         # In 1.2 s the car covers a fifth of the 6 s lap, beyond the search radius at its last position.

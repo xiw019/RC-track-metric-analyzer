@@ -33,8 +33,7 @@ The history of earlier builds and research stages is in Git. See `git show f9072
 ## Open work
 
 * Live can still take a car with the same paint for the car that was lost up to two seconds before. See the [measured rate](docs/ReviewVerification.md#recorded-laps-on-the-rebuilt-system). With several cars on the track, a hidden car can still start a second Stint.
-* A Live capture has no G, sector or ideal lap values. G needs evenly spaced frames. Sectors need laps aligned by distance.
-* The search for dotted mats takes 10 to 13 s on one frame.
+* The search for dotted mats takes 4 to 5 s on one frame.
 * A strongly compressed video can still give a wrong floor scale. The [known cases](docs/ReviewVerification.md#recorded-laps-on-the-rebuilt-system) are mostly within 30%, and one is three times off. The driver must check the overhead view.
 * Not tested on this branch: a physical camera, the Windows package, a CUDA device and a real recording of several cars. The Windows test suite passes in CI, and the engine of the Mac bundle passes on real clips.
 * Detection accuracy, tracking algorithms, ReID and model training are paused.
