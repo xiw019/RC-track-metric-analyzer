@@ -5,7 +5,7 @@ export async function checkPhotoLimit({ page, home, button, select, field, read 
   const setting = button("Car photo limit");
   assert.equal(await setting.count(), 0);
   for (const policy of ["activity", "continuous", "photos"]) {
-    await select("Timing mode").selectOption(policy);
+    await select("Keep video").selectOption(policy);
     await setting.waitFor();
   }
   const dialog = home.getByRole("dialog", { name: "Car photo limit" });

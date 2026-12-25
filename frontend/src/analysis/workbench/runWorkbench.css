@@ -134,6 +134,37 @@
   background: var(--inset);
   margin: 12px 0;
 }
+.runCharts .runMap {
+  position: relative;
+  max-height: 46vh;
+  max-width: 100%;
+  margin: 12px auto;
+  background: var(--inset);
+}
+.runMap canvas,
+.runCharts .runMap svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  background: none;
+}
+.runSectors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+  margin: 12px 0;
+}
+.runSectors caption {
+  text-align: left;
+  font-weight: 600;
+}
+.runSectors :is(td, th) {
+  padding: 4px 12px 4px 0;
+  text-align: left;
+}
 .runCharts path {
   stroke-width: 2;
   vector-effect: non-scaling-stroke;

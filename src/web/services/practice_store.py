@@ -14,6 +14,7 @@ from ...domain.activity import Run
 from . import assignments, practice_identity as identity
 from .activity_catalogue import VISIBLE_RUNS, CatalogueUnavailable, Conflict, NotFound
 from .activity_workspace import ActivityWorkspace
+from .live_measures import LiveMeasures
 from .practice_writer import Measurements, PracticeWriter, save_summary
 from .vehicle_directory import add_entry
 
@@ -45,6 +46,8 @@ class PracticeStore:
         self.run = None
         self.scope = None
         self.projection = None
+        # The writer uses it while a stream runs. Other threads use it only after a flush.
+        self.measures = LiveMeasures()
 
     @property
     def photo_limit_reached(self):
@@ -130,9 +133,17 @@ class PracticeStore:
             db.execute('INSERT INTO practice_runs(id,session,started) VALUES(?,?,0)', (run.id, self.session))
         self.run, self.scope = run, scope
 
+    def save_map(self, track):
+        """Keep the overhead picture of a recognized view. Racing lines are drawn on it without a video."""
+        with self.catalogue.transaction(write=True) as db:
+            db.execute('INSERT OR IGNORE INTO track_maps(id, session, circuit, jpeg) VALUES(?,?,?,?)',
+                       (track.id, self.session, _document(track.circuit), track.jpeg))
+
     def end_run(self, reason):
         if self.run:
             with self.catalogue.transaction(write=True) as db:
+                for stint in self.measures.align(db):
+                    save_summary(db, stint)
                 db.execute('UPDATE stints SET reason=? WHERE run=? AND reason IS NULL', (reason, self.run.id))
                 db.execute('UPDATE practice_runs SET reason=? WHERE id=? AND reason IS NULL', (reason, self.run.id))
 
@@ -204,9 +215,9 @@ class PracticeStore:
                         laps.append(lap)
                 db.execute('DELETE FROM passages WHERE stint=?', (stint,))
                 db.execute('UPDATE stints SET projection=? WHERE id=?', (_document(projection), stint))
-                db.executemany('INSERT INTO passages VALUES(?,?,?,?)',
+                db.executemany('INSERT INTO passages(stint, number, at, duration) VALUES(?,?,?,?)',
                                [(stint, n, lap.at, lap.duration) for n, lap in enumerate(laps, 1)])
-                save_summary(db, stint)
+                save_summary(db, stint, peak_g=self.measures.retime(db, stint, laps))
                 timed[stint] = clock, laps
         self.projection = projection
         return timed
@@ -230,7 +241,8 @@ class PracticeStore:
             if self.writer and wait:
                 self.writer.check(wait=True)
             return
-        batch = Measurements(tuple(self.pending), lap, tuple(motion), tuple(leaving), reason, tuple(self._photos.values()))
+        batch = Measurements(tuple(self.pending), lap, tuple(motion), tuple(leaving), reason,
+                             tuple(self._photos.values()), self.measures)
         if self.writer:
             self.writer.submit(batch, wait=wait or bool(lap or leaving))
         else:

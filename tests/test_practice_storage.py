@@ -86,7 +86,7 @@ class PracticeStorageTests(unittest.TestCase):
             for key in ids:
                 assignments.record(db, self.key, key, assignments.Decision(vehicle, review=False))
                 practice_identity.add_segment(db, key, 3, 'recall')
-            db.executemany('INSERT INTO passages VALUES(?,?,?,10)',
+            db.executemany('INSERT INTO passages(stint, number, at, duration) VALUES(?,?,?,10)',
                            ((key, lap, 3 + 10 * lap) for key in ids for lap in (2, 1)))
         self.store.prepare()
         transaction = self.catalogue.transaction

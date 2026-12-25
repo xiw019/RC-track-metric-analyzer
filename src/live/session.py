@@ -375,6 +375,8 @@ class LiveSession:
             if not self.practice or not self._picture or self._stopping or self._track_state == 'scanning':
                 raise ValueError('Wait for a live camera picture.')
             projection = self._map.geometry(self.area, self.finish) if self._map else None
+            if self._map:
+                self.practice.store.save_map(self._map)
             if not projection:
                 projection = dict(id=secrets.token_hex(12), width=WIDTH, height=HEIGHT,
                                   area=self.area, finish=self.finish)
@@ -486,7 +488,7 @@ class LiveSession:
             result['unlinked_clips'] = p.store.unlinked_clips
         if self._track_state:
             result['track'] = self._map.describe(result) if self._map else dict(state=self._track_state)
-        result['now'] = now_rows(result['cars'])
+        result['now'] = now_rows(result['cars'], self.practice.store.projection)
         for car in result['cars']:
             car.pop('trail', None)
 

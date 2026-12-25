@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import sqlite3
@@ -13,19 +13,20 @@ from ...analysis.metrics import MOTION, car_summary
 from ...core.reid import PHOTO_DESCRIPTOR_VERSION
 from . import practice_archive
 from .activity_catalogue import CatalogueUnavailable
+from .live_measures import LiveMeasures
 
 
-def save_summary(db, stint, motion=None):
-    """Store the record of a Stint from its saved laps.
-
-    Another finish line changes only the laps, so without motion the stored motion stays.
-    """
-    if motion is None:
-        stored, = db.execute('SELECT summary FROM stints WHERE id=?', (stint,)).fetchone()
-        motion = {key: value for key, value in json.loads(stored or '{}').items() if key in MOTION}
-    durations = [row[0] for row in db.execute(
-        'SELECT duration FROM passages WHERE stint=? ORDER BY number', (stint,))]
-    db.execute('UPDATE stints SET summary=? WHERE id=?', (json.dumps(car_summary(durations, motion)), stint))
+def save_summary(db, stint, motion=None, peak_g=None):
+    """Store the record of a Stint from its saved laps and the motion measured since the last record."""
+    stored, = db.execute('SELECT summary FROM stints WHERE id=?', (stint,)).fetchone()
+    known = {key: value for key, value in json.loads(stored or '{}').items() if key in MOTION}
+    known.update(motion or {})
+    if peak_g is not None:
+        known['peak_g'] = max(peak_g, known.get('peak_g') or 0.)
+    laps = db.execute('SELECT duration, sectors FROM passages WHERE stint=? ORDER BY number', (stint,)).fetchall()
+    splits = [json.loads(sectors) for _, sectors in laps if sectors]
+    record = car_summary([duration for duration, _ in laps], known, sum(map(min, zip(*splits))) if splits else None)
+    db.execute('UPDATE stints SET summary=? WHERE id=?', (json.dumps(record), stint))
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +37,7 @@ class Measurements:
     leaving: tuple[str, ...] = ()
     reason: str | None = None
     photos: tuple[tuple[str, bytes, float | None, str | None], ...] = ()
+    measures: LiveMeasures = field(default_factory=LiveMeasures)
 
     def apply(self, db):
         if self.samples:
@@ -51,11 +53,17 @@ class Measurements:
                 WHERE photos.jpeg IS NOT NULL""",
                            ((stint, at, camera, PHOTO_DESCRIPTOR_VERSION, jpeg) for stint, jpeg, at, camera in accepted))
         summaries = dict(self.motion)
+        peaks = {}
         if self.lap:
-            db.execute('INSERT INTO passages VALUES(?,?,?,?)', self.lap)
-            summaries.setdefault(self.lap[0])
+            db.execute('INSERT INTO passages(stint, number, at, duration) VALUES(?,?,?,?)', self.lap)
+            stint, number, at, duration = self.lap
+            summaries.setdefault(stint)
+            peaks[stint] = self.measures.peak_g(db, stint, at, at - duration, lap=number)
+        for stint in self.leaving:
+            seen, = db.execute('SELECT seen FROM stints WHERE id=?', (stint,)).fetchone()
+            peaks[stint] = self.measures.peak_g(db, stint, seen)
         for stint, motion in summaries.items():
-            save_summary(db, stint, motion)
+            save_summary(db, stint, motion, peaks.get(stint))
         db.executemany('UPDATE stints SET reason=? WHERE id=? AND reason IS NULL',
                        [(self.reason, key) for key in self.leaving])
         return bool(rejected)

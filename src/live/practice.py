@@ -8,6 +8,7 @@ from math import dist
 
 import numpy as np
 
+from ..analysis import metrics
 from ..analysis.metrics import Motion
 from ..analysis.timing import CONTINUOUS, LIVE, Clock, measured_finish
 from ..domain.livery import AppearanceMemory, matches_route_view
@@ -87,7 +88,7 @@ class Stint:
             self.trail.append((at, observation.center))
         store.sample(self.id, at, observation.box)
         floor = floor_metres([observation.center], store.projection)
-        self.speed = self.motion.push(at, floor[0]) if floor else None
+        self.speed = self.motion.push(at, floor[0] if floor else None)
         if self.gate.line is None:
             if self.path and at - self.path[-1][0] > LIVE.gap:
                 self.path.clear()
@@ -102,15 +103,29 @@ def motion_of(records):
     return [(record.id, record.motion.summary()) for record in records]
 
 
-def now_rows(board):
+def _acceleration(car, projection):
+    """The newest acceleration and G of a car. They lag half a measuring window, about 0.2 s."""
+    rows = [row for row in car.get('trail', ()) if row[0] >= car['trail'][-1][0] - .6]
+    floor = floor_metres([point for _, point in rows], projection) if rows else None
+    if not floor or not car['position']['observed']:
+        return {}
+    samples, fps = metrics.even_samples([at for at, _ in rows], floor)
+    metrics.acceleration(samples, fps)
+    return next((sample for sample in reversed(samples) if sample['accel'] is not None), {})
+
+
+def now_rows(board, projection=None):
     """The live reading of each car on the board, in the names of the Run metrics contract.
 
-    car is the Stint that the stored metrics list. Speed needs a floor scale.
-    Acceleration and G need evenly spaced frames, so a Live capture has none.
+    car is the Stint that the stored metrics list. Speed and G need a floor scale.
     """
-    return [dict(car=car['stint'], lap=car['count'] + 1, elapsed=car['current'], speed=car['speed'],
-                 accel=None, g_long=None, g_lat=None, g_total=None, observed=car['position']['observed'])
-            for car in board]
+    rows = []
+    for car in board:
+        measured = _acceleration(car, projection)
+        rows.append(dict(car=car['stint'], lap=car['count'] + 1, elapsed=car['current'], speed=car['speed'],
+                         observed=car['position']['observed'],
+                         **{key: measured.get(key) for key in ('accel', 'g_long', 'g_lat', 'g_total')}))
+    return rows
 
 
 def returning_vehicle(profile, history, busy):

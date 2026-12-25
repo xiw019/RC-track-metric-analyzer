@@ -53,7 +53,7 @@ def practice_fixture(workspace, runs, cars):
                 db.executemany('INSERT INTO positions VALUES(?,?,?,?,?,?)',
                                ((stint, i / HZ, (i + car) % 1100 + .52, (i + car) % 600 + .78, 21.7, 13.2)
                                 for i in range(SECONDS * HZ)))
-                db.executemany('INSERT INTO passages VALUES(?,?,?,10)',
+                db.executemany('INSERT INTO passages(stint, number, at, duration) VALUES(?,?,?,10)',
                                ((stint, lap, lap * 10) for lap in range(1, SECONDS // 10 + 1)))
             db.execute('UPDATE stints SET seen=? WHERE run=?', (SECONDS, run))
         timed_run.finish(store, run, 'stopped', leaving=stints)

@@ -74,9 +74,9 @@ Run targeted tests after each step. Before integration run the full local releas
 
 ## Trying the branch
 
-This is an experimental desktop feature. The published 0.4.13 build has manual timing. Use the branch in a development workspace with an isolated library.
+This is an experimental desktop feature. macOS 0.5.0 includes it. Windows 0.4.19 has the earlier version.
 
-1. Open a Session and choose **Live camera**. Under **Timing mode** choose **Automatic · data only** (default), **Automatic · timing and car photos**, **Automatic · driving clips** or **Automatic · all video**. A phone uses the existing RTMP option. The local Windows path uses DirectShow without opening a listener.
+1. Open a Session and choose **Live camera**. Leave **Timing mode** on **Automatic timing**. Under **Keep video** choose **No · data and racing lines only** (default), **No · data and car photos**, **Yes · while cars drive** or **Yes · all video**. A phone uses the existing RTMP option. The local Windows path uses DirectShow without opening a listener.
 2. Open the chosen camera. Check the preview before arming. Draw **Track area** around the driving surface, excluding spectators and the pit table. Save the area and mark the two ends of **Finish line** across a single lane. Recheck saved marks whenever the view changes.
 3. Choose **Start automatic timing**. A car needs about one second of consistent movement. The initial passage can arm its clock during confirmation. The board shows up to eight recent laps and a total for each active car. A missing car drops off the board after two seconds. After twenty seconds without a sighting its Stint closes. The last departure closes the Run. Monitoring continues until stopped.
 4. Choose **End automatic timing**. Open **Practice history** in the Session. Expand a Stint and choose a vehicle or **New identity**, then **Assign**. A correction moves the entire Stint. The server rejects overlapping assignments inside the same Run. Choose **Confirm car** to keep a flagged number. **Joined tracks** counts linked observation segments. Changing an identity cannot repair a missed crossing.

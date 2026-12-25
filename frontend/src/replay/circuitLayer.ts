@@ -1,8 +1,8 @@
 import type { BirdProjection, Point } from "../types";
-import { circuitGrid, reconstruct, resolution, type Circuit } from "./circuit";
+import { circuitGrid, reconstruct, resolution, type Circuit, type CircuitView } from "./circuit";
 
 export function generateCircuit(
-  view: BirdProjection,
+  view: CircuitView & Pick<BirdProjection, "image">,
   outer: Point[] | undefined,
   image?: HTMLImageElement,
 ) {

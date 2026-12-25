@@ -8,6 +8,7 @@ import numpy as np
 from ...analysis.metrics import LIVE_GAP, Chord, floor_points
 from . import practice_video
 from .activity_catalogue import VISIBLE_RUNS, NotFound
+from .live_measures import aligned_lap
 
 
 class RunAnalysis:
@@ -49,9 +50,26 @@ class RunAnalysis:
             rows = db.execute("""SELECT at, x+width/2, y+height/2 FROM positions
                 WHERE stint=? AND at BETWEEN ? AND ? ORDER BY at LIMIT 36001""",
                               (stint, start, end)).fetchall()
-        if len(rows) > 36000:
-            return dict(points=[], limited=True)
-        return lap_trace(rows, start, geometry)
+            if len(rows) > 36000:
+                return dict(points=[], limited=True)
+            aligned = aligned_lap(db, self.run, stint, number)
+            circuit = db.execute('SELECT circuit FROM track_maps WHERE id=?',
+                                 (geometry['id'] if geometry else None,)).fetchone()
+        if aligned:
+            for corner in aligned['corners']:
+                # The points of a trace are floor pixels too.
+                corner['at'] = [round(metres * geometry['ppm'], 2) for metres in corner.pop('world')]
+        return dict(lap_trace(rows, start, geometry), aligned=aligned, map=bool(circuit),
+                    circuit=json.loads(circuit[0]) if circuit and circuit[0] else None)
+
+    def map(self, view):
+        with self.catalogue.transaction() as db:
+            self._check(db)
+            row = db.execute("""SELECT jpeg FROM track_maps WHERE id=? AND EXISTS (SELECT 1 FROM stints
+                WHERE run=? AND json_extract(projection, '$.id')=track_maps.id)""", (view, self.run)).fetchone()
+        if not row:
+            raise NotFound('Track map not found.')
+        return row[0]
 
 
 def lap_trace(rows, start, geometry):

@@ -32,7 +32,7 @@ To set the distance axis, Studio uses the fastest lap with clear crossings, spee
 * **Clean laps** contribute to the average and consistency score. Studio excludes times at least 7% above the car's median from those calculations. A median of 10.000 s puts the cutoff at 10.700 s. The score requires at least three clean laps.
 * **Ideal lap** combines the quickest sectors for that car. A 3.2 s first sector, 3.4 s second sector and 3.1 s third sector give 9.7 s, even if they came from three different laps.
 * **Top speed and maximum G** must last at least 0.1 s to qualify for the rankings. A brief spike can still appear on a chart.
-* **Live runs** show top speed, average speed and distance when the track is recognized. Distance counts from the moment Studio starts to time the car. G, sectors and the ideal lap need a recording.
+* **Live runs** show top speed, average speed and distance when the track is recognized. They also show G, sectors, the ideal lap and the distance charts in **Lap Analysis**, with or without a saved video. Distance counts from the moment Studio starts to time the car. Without a recognized track, only lap times are available.
 
 ## Check the floor scale
 

@@ -994,7 +994,7 @@ try {
     });
     assert.equal((await read("live")).tracking, false);
   }
-  assert.equal(await select("Timing mode").inputValue(), "data");
+  assert.equal(await select("Timing mode").inputValue(), "automatic");
   assert.ok(await button("Open camera").isDisabled());
   await select("Timing mode").selectOption("");
   await camera.selectOption({ label: "2 · Track camera" });
@@ -1056,7 +1056,8 @@ try {
   await button("Live camera").click();
   await camera.locator("option").nth(2).waitFor({ state: "attached" });
   await camera.selectOption({ label: "2 · Track camera" });
-  assert.equal(await select("Timing mode").inputValue(), "data");
+  assert.equal(await select("Timing mode").inputValue(), "automatic");
+  assert.equal(await select("Keep video").inputValue(), "data");
   assert.equal(await select("Vehicles to time").inputValue(), "all");
   await select("Vehicles to time").selectOption("selected");
   assert.ok(await button("Open camera").isDisabled());

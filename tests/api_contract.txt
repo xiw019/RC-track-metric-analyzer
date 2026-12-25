@@ -51,6 +51,7 @@ GET /api/practice/{key}/laps path:key:string query:before?:integer|null query:li
 GET /api/practice/{key}/runs/{run}/laps/{stint}/{number} path:key:string path:number:integer path:run:string path:stint:string
 GET /api/practice/{key}/runs/{run}/laps/{stint}/{number}/video path:key:string path:number:integer path:run:string path:stint:string
 GET /api/practice/{key}/runs/{run}/laps/{stint}/{number}/video/{source} path:key:string path:number:integer path:run:string path:source:string path:stint:string
+GET /api/practice/{key}/runs/{run}/maps/{view} path:key:string path:run:string path:view:string
 GET /api/track-library
 POST /api/track-library body:application/json:TrackName
 GET /api/track-library/matches/{session_id}/{video_id} path:session_id:string path:video_id:string

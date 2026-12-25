@@ -32,6 +32,7 @@ export default function CameraPicker({ start, close, busy }: Props) {
   });
   const [choice, setPolicy] = useState<string>();
   const [inputs, setInputs] = useState<Inputs>();
+  // Timing data and racing lines are always saved. Video only on request.
   const policy = choice ?? "data";
   const [selected, setSelected] = useState("");
   const [attempt, refresh] = useState(0);
@@ -81,18 +82,27 @@ export default function CameraPicker({ start, close, busy }: Props) {
         <select
           id="timingMode"
           disabled={busy}
-          value={policy}
-          onChange={(e) => setPolicy(e.target.value)}
+          value={policy && "automatic"}
+          onChange={(e) => setPolicy(e.target.value && "data")}
         >
+          <option value="automatic">Automatic timing</option>
           <option value="">Manual recording</option>
-          {Object.entries(policies).map(([key, label]) => (
-            <option key={key} value={key}>
-              {label}
-            </option>
-          ))}
         </select>
         {policy && (
           <>
+            <label htmlFor="keepVideo">Keep video</label>
+            <select
+              id="keepVideo"
+              disabled={busy}
+              value={policy}
+              onChange={(e) => setPolicy(e.target.value)}
+            >
+              {Object.entries(policies).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
             <label htmlFor="timingScope">Vehicles to time</label>
             <select
               id="timingScope"

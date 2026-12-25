@@ -389,6 +389,12 @@ def register_practice(app: FastAPI, store: RecordingStore):
     def trace(key: str, run: str, stint: str, number: int):
         return RunAnalysis(ActivityWorkspace(store), key, run).trace(stint, number)
 
+    @app.get('/api/practice/{key}/runs/{run}/maps/{view}')
+    def track_map(key: str, run: str, view: str):
+        jpeg = RunAnalysis(ActivityWorkspace(store), key, run).map(view)
+        # A view never changes its picture.
+        return Response(jpeg, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=31536000, immutable'})
+
     @app.get('/api/practice/{key}/runs/{run}/laps/{stint}/{number}/video')
     def lap_video(key: str, run: str, stint: str, number: int):
         return RunAnalysis(ActivityWorkspace(store), key, run).video(stint, number)

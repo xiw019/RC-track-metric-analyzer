@@ -22,6 +22,22 @@ Baseline at 94622bc by the git archive count is 47,410 production lines. Python 
 
 **Size after R73.** Production is 39,839 lines, 7,571 below the baseline. Python is 17,608 and the client is 22,231. CSS fell from 9,977 to 6,336. Hook counts are 177 `useState`, 48 `useEffect` and 51 `useRef`. The baseline counts are in the review evidence above. The schema has no triggers.
 
+### Live values and faster recognition
+
+Measured on 25 December 2026 on a Mac. IMG_0170 ran through the real Live pipeline as a camera and through the recorded analysis.
+
+| IMG_0170 | Live | Recording |
+| --- | --- | --- |
+| Laps, best lap | 6, 5.34 s | 6, 5.34 s |
+| Ideal lap | 5.16 s | 5.18 s |
+| Lap length | 22.6 m | 22.8 m |
+| Peak speed | 29.7 km/h | 29.7 km/h |
+| Peak G | 2.53 | 2.58 |
+
+The sectors differ by at most 0.06 s. Each input measured its own floor scale and chose its own default line.
+
+**Recognition.** The old and new search ran on 60 pictures of six clips. With dotted mats the mean fell from 9.2 to 4.0 s and the longest from 13.2 to 4.9 s. The new search found 12 of 12, the old one 11. With ordinary seams both found 19 of 48 and took about 0.9 s. No scale was more than 10% off. Skipping repeated proposals entirely gave one scale 28% off, so they still count as candidates.
+
 ### Recorded laps on the rebuilt system
 
 Measured on 25 December 2026 on a Mac with the CPU engine, from upload to stored laps. Each run used automatic calibration, automatic limits, the first car found and the default line. The clips are private.
