@@ -116,7 +116,9 @@ export async function checkSetupRead(page, origin) {
     const frame = page.locator("[data-analysis-desk]");
     const place = button(frame, "Place the line");
     await place.waitFor();
-    await frame.getByText("No complete laps", { exact: true }).waitFor();
+    // The peer left no line, so the fresh report times its one lap from the default line.
+    await frame.locator("#lap0_0").waitFor();
+    assert.equal(await frame.getByText("No complete laps", { exact: true }).count(), 0);
     assert.equal(snapshots.length, 2);
     assert.equal(reports.length, 0);
     assert.ok(prior && cleared && cleared !== prior);
@@ -124,6 +126,7 @@ export async function checkSetupRead(page, origin) {
     assert.equal(snapshots[1].url(), snapshots[0].url());
     const { video, result } = await snapshots[1].json();
     assert.deepEqual(result.calibration.finish, []);
+    assert.equal(result.finish.default, true);
     assert.deepEqual(video.calibration.finish, []);
     assert.deepEqual(writes, []);
 

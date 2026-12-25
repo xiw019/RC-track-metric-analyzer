@@ -9,7 +9,6 @@ from math import dist, hypot
 from statistics import median
 from typing import Collection, Iterable
 
-from .crossing import FinishLine, passage
 from .livery import (AppearanceMemory, ReturnConfidence, body_match, livery_match,
                      local_body_match, matches_route_view, near_route, neutral_tone,
                      paired_body_match, profile, separate_neighbour)
@@ -1311,50 +1310,3 @@ class Attendance:
         used = self._match_tracks(at, visible, choices, anchors, protected)
         self._admit_tracks(at, visible, used, interval, pending)
         return [car for car in self.tracks.values() if car.confirmed]
-
-
-class Gate:
-    """Accept observed passages through a finite line, once per circuit."""
-
-    def __init__(self, finish):
-        self.line = FinishLine(*finish)
-        self.previous = None
-        self.prior_side = 0.
-        self.start = None
-        self.direction = None
-        self.away = False
-
-    def observe(self, at, point):
-        current = self.line.coordinates(point)
-        previous = self.previous
-        self.previous = (at, point, current) if current else None
-        if not current or not previous:
-            self.start = None
-            self.prior_side = 0.
-            return
-        t, old, before = previous
-        if not 0 < at - t <= .4 or dist(old, point) > min(MAX_PASSAGE_STEP, 25 + 2600 * (at - t)):
-            self.start = None
-            self.prior_side = 0.
-            return
-        if abs(current[1]) * self.line.length > 45:
-            self.away = True
-        fraction, slide = passage(self.prior_side, before, current)
-        self.prior_side = before[1]
-        if slide:
-            self.start = None
-        if fraction is None:
-            return
-        direction = current[1] < 0
-        if self.direction is not None and direction != self.direction:
-            if self.away:
-                self.start = None
-            return
-        passed = t + fraction * (at - t)
-        if self.start is not None and (not self.away or passed - self.start < 1):
-            return
-        start, self.start = self.start, passed
-        self.away = False
-        self.direction = direction
-        if start is not None:
-            return passed, passed - start

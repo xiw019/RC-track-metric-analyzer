@@ -15,8 +15,9 @@ import numpy as np
 from practice_journal import read_history
 from src.domain.activity import ActivitySession
 from src.domain.livery import AppearanceMemory, ReturnConfidence
-from src.domain.practice import MAX_CARS, Attendance, Observation, Gate, Track, resolve_returns
-from src.live.practice import Practice, returning_vehicle
+from src.analysis.timing import LIVE, Clock, Crossing
+from src.domain.practice import MAX_CARS, Attendance, Observation, Track, resolve_returns
+from src.live.practice import Practice, now_rows, returning_vehicle
 from src.web.routes.live import StintMove
 from src.web.services.vehicle_library import VehicleLibrary
 from src.web.services.activity_catalogue import CatalogueUnavailable, Conflict, NotFound
@@ -208,9 +209,9 @@ class PracticeTests(unittest.TestCase):
                     engine.choices.update(1156 / 60, engine.attendance.tracks)
                     engine.choices.choose(engine.choices.visible[0]['token'])
                 else:
-                    engine.candidates[1] = Gate(finish)
+                    engine.candidates[1] = Clock(finish, LIVE)
                 first, = engine.step(1156 / 60, [])
-                engine.stints[1].gate.start = 15.
+                engine.stints[1].gate.start = Crossing(15.)
                 engine.step(1275 / 60, [lights(250, 240)])
                 board = engine.step(1277 / 60, [lights(244, 240)])
                 self.assertEqual([(v['id'], v['current']) for v in board],
@@ -491,19 +492,33 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(departed['reason'], 'absent')
         self.assertEqual(active['run'], departed['run'])
         self.assertEqual(len(active['laps']), board[0]['count'])
+        # The live reading names the Stint that the stored metrics list, and the lap in progress.
+        now, = now_rows(board)
+        self.assertEqual((now['car'], now['lap'], now['observed']), (active['id'], board[0]['count'] + 1, True))
+        self.assertAlmostEqual(now['elapsed'], board[0]['current'])
+        self.assertEqual([now[k] for k in ('speed', 'accel', 'g_long', 'g_lat', 'g_total')], [None] * 5)
+        # Each crossing stored the summary that standings and the Run metrics load.
+        summary = active['summary']
+        self.assertEqual((summary['laps'], summary['last']), (board[0]['count'], active['laps'][-1]['duration']))
+        self.assertAlmostEqual(summary['best'], board[0]['best'])
+        self.assertAlmostEqual(summary['average'], 2, places=2)
+        self.assertGreater(summary['consistency'], 99)
+        self.assertEqual(departed['summary']['laps'], len(departed['laps']))
         self.assertEqual(engine.step(51, []), [])
         self.assertFalse(engine.stints)
         engine.close('stopped')
         self.assertTrue(all(row['reason'] == 'absent' for row in read_history(self.store)))
 
     def test_gate_uses_elapsed_time_and_never_bridges_loss(self):
-        gate = Gate([(0, 0), (0, 100)])
+        gate = Clock([(0, 0), (0, 100)], LIVE)
         for at, x, y in [(0, -5, 50), (.1, 5, 50), (.2, 50, 50), (.3, 50, 150), (.5, -50, 150),
                          (.8, -50, 50), (1, -10, 50)]:
             self.assertIsNone(gate.observe(at, (x, y)))
-        end, lap = gate.observe(1.2, (10, 50))
-        self.assertAlmostEqual(end, 1.1)
-        self.assertAlmostEqual(lap, 1.05)
+        lap = gate.observe(1.2, (10, 50))
+        self.assertAlmostEqual(lap.at, 1.1)
+        self.assertAlmostEqual(lap.duration, 1.05)
+        self.assertAlmostEqual(lap.started, .05)
+        self.assertFalse(lap.estimated)
         self.assertIsNone(gate.observe(1.3, (-5, 50)))
         self.assertIsNone(gate.observe(3, (10, 50)))
         self.assertIsNone(gate.start)
@@ -1627,9 +1642,9 @@ class FastSegmentTests(unittest.TestCase):
         self.assertNotIn(2, race(2, tone=(.076, 0.)))
 
     def test_fast_jump_cannot_create_a_passage(self):
-        gate = Gate([(600, 0), (600, 200)])
+        gate = Clock([(600, 0), (600, 200)], LIVE)
         gate.observe(2., (900, 100))
-        gate.start = 0.
+        gate.start = Crossing(0.)
         self.assertIsNone(gate.observe(2.25, (480, 100)))
         self.assertIsNone(gate.start)
 

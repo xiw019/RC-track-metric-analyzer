@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from src.core.chrono import analyse_race, held, lap_stats
+from src.analysis.metrics import SUMMARY, Chord, analyse_race, car_summary, held, lap_stats
 
 
 def oval_car(car_id, lap_times, fps=30, slow_corner=True):
@@ -71,6 +71,48 @@ class LapStatsTests(unittest.TestCase):
         self.assertEqual(held(values, list(range(10)), 30), 20)
         # A gap in the frames breaks the run.
         self.assertIsNone(held([20, 20, 20, 20], [0, 1, 3, 4], 30))
+
+
+class SummaryTests(unittest.TestCase):
+    def test_a_live_car_gets_lap_values_and_no_motion(self):
+        summary = car_summary([10.0, 10.2, 9.9, 13.0, 10.1, 10.0])
+        self.assertEqual(tuple(summary), SUMMARY)
+        self.assertEqual((summary['laps'], summary['last'], summary['best']), (6, 10.0, 9.9))
+        # The slow lap is in neither the average nor the consistency.
+        self.assertAlmostEqual(summary['average'], 10.04)
+        self.assertGreater(summary['consistency'], 98)
+        self.assertEqual([summary[k] for k in SUMMARY[5:]], [None] * 6)
+        self.assertEqual(car_summary([])['laps'], 0)
+        self.assertIsNone(car_summary([])['average'])
+
+    def test_a_recorded_car_adds_held_peaks_and_the_ideal_lap(self):
+        car = oval_car(1, [6.0, 6.2, 6.1])
+        race = analyse_race([car], 30, {1: 55.5})
+        summary = race['cars']['1']['summary']
+        self.assertEqual((summary['laps'], summary['best'], summary['distance']), (3, 6.0, 55.5))
+        self.assertEqual(summary['ideal'], race['cars']['1']['ideal']['time'])
+        self.assertEqual(summary['peak_speed'], race['cars']['1']['top_speed'])
+        self.assertEqual(summary['peak_g'], race['cars']['1']['max_g'])
+        speeds = [s['speed'] for s in car['samples'] if s['speed'] is not None]
+        self.assertLessEqual(summary['peak_speed'], max(speeds))
+        self.assertAlmostEqual(summary['average_speed'], sum(speeds) / len(speeds))
+        self.assertEqual(summary['observed'], 1)
+
+    def test_one_chord_reads_speed_for_frames_and_for_capture_seconds(self):
+        frames, seconds = Chord(1, rate=30), Chord(.2)
+        for i in range(8):
+            by_frame, step = frames.push(i, (i * .1, 0.))
+            by_time, _ = seconds.push(i / 30, (i * .1, 0.))
+            if i:
+                # 0.1 m per frame at 30 fps is 3 m/s.
+                self.assertAlmostEqual(by_frame, 10.8)
+                self.assertAlmostEqual(by_time, 10.8)
+                self.assertAlmostEqual(step, .1)
+        self.assertEqual(len(frames.window), 5)
+        # A missing frame, a correction or a late capture starts a new run without a reading.
+        self.assertEqual(frames.push(9, (.9, 0.)), (None, 0.))
+        self.assertEqual(frames.push(10, (1., 0.), restart=True), (None, 0.))
+        self.assertEqual(seconds.push(7 / 30 + .21, (1., 0.)), (None, 0.))
 
 
 class RaceTests(unittest.TestCase):

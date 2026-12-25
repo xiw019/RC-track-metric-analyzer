@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import sqlite3
 
+from ...analysis.metrics import car_summary
 from ...core.reid import PHOTO_DESCRIPTOR_VERSION
 from . import practice_archive
 from .activity_catalogue import CatalogueUnavailable
@@ -39,7 +41,12 @@ class Measurements:
                            ((at, camera, PHOTO_DESCRIPTOR_VERSION, stint, at)
                             for stint, _, at, camera in accepted if at is not None))
         if self.lap:
+            # (stint, number, at, duration). The stored summary follows every crossing.
             db.execute('INSERT INTO passages VALUES(?,?,?,?)', self.lap)
+            stint = self.lap[0]
+            durations = [row[0] for row in db.execute(
+                'SELECT duration FROM passages WHERE stint=? ORDER BY number', (stint,))]
+            db.execute('UPDATE stints SET summary=? WHERE id=?', (json.dumps(car_summary(durations)), stint))
         db.executemany('UPDATE stints SET reason=? WHERE id=? AND reason IS NULL',
                        [(self.reason, key) for key in self.leaving])
         return bool(rejected)

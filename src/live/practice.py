@@ -6,8 +6,9 @@ import threading
 from dataclasses import dataclass, field
 from math import dist
 
+from ..analysis.timing import LIVE, Clock
 from ..domain.livery import AppearanceMemory, matches_route_view
-from ..domain.practice import (ABSENCE, PREDICTION_HORIZON, REJOIN, Attendance, Gate,
+from ..domain.practice import (ABSENCE, PREDICTION_HORIZON, REJOIN, Attendance,
                                Observation, Track, resolve_returns)
 
 
@@ -15,7 +16,7 @@ from ..domain.practice import (ABSENCE, PREDICTION_HORIZON, REJOIN, Attendance, 
 class Stint:
     id: str
     vehicle: int
-    gate: Gate
+    gate: Clock
     track: Track
     review: bool = False
     memory: AppearanceMemory = field(default_factory=AppearanceMemory)
@@ -35,11 +36,22 @@ class Stint:
         store.sample(self.id, at, observation.box)
         lap = self.gate.observe(at, observation.center)
         if lap:
-            passed, duration = lap
-            store.flush(lap=(self.id, self.count + 1, passed, duration))
+            duration = lap.duration
+            store.flush(lap=(self.id, self.count + 1, lap.at, duration))
             self.count += 1
             self.best = duration if self.best is None else min(self.best, duration)
-            self.recent.append(dict(number=self.count, time=duration, estimated=False))
+            self.recent.append(dict(number=self.count, time=duration, estimated=lap.estimated))
+
+
+def now_rows(board):
+    """The live reading of each car on the board, in the names of the Run metrics contract.
+
+    car is the Stint that the stored metrics list. Speed needs a floor scale. The
+    acceleration and G channels wait for Live motion metrics.
+    """
+    return [dict(car=car['stint'], lap=car['count'] + 1, elapsed=car['current'], speed=car.get('speed'),
+                 accel=None, g_long=None, g_lat=None, g_total=None, observed=car['position']['observed'])
+            for car in board]
 
 
 def returning_vehicle(profile, history, busy):
@@ -195,7 +207,7 @@ class Practice:
         for key, car in tracks.items():
             if not car.confirmed and car.seen == at and car.shared_with is None:
                 if key not in self.candidates:
-                    self.candidates[key] = Gate(self.finish)
+                    self.candidates[key] = Clock(self.finish, LIVE)
                 self.candidates[key].observe(at, car.observation.center)
         review = self._reassociate(at, active, tracks)
         board = self._board(at, active, observations, review)
@@ -211,7 +223,7 @@ class Practice:
                    if not car.uncertain and at - car.seen <= REJOIN}
         self._depart(self.stints.keys() - current.keys())
         for key in sorted(self.choices.update(at, current, self.stints, observations)):
-            self.candidates[key] = Gate(self.finish)
+            self.candidates[key] = Clock(self.finish, LIVE)
             self._admit(current[key], False, started=at)
         timed = {k: current[k] for k in self.stints}
         return self._board(at, timed, observations, set())
@@ -230,9 +242,9 @@ class Practice:
             if at - car.seen > REJOIN or car.uncertain:
                 continue
             start = record.gate.start
-            board.append(dict(id=record.vehicle, name=f'Car {record.vehicle}', best=record.best,
+            board.append(dict(id=record.vehicle, stint=record.id, name=f'Car {record.vehicle}', best=record.best,
                               laps=list(record.recent), count=record.count, review=record.review,
-                              current=at - start if start is not None and observed else None,
+                              current=at - start.at if start is not None and observed else None,
                               position=dict(bbox=car.observation.box, observed=observed)))
             if self.store.projection and observed:
                 board[-1]['trail'] = list(record.trail)

@@ -1,0 +1,365 @@
+"""Every number a driver reads about a Run, for a recording and for a Live capture.
+
+Lap facts come from the clock in timing.py. This module turns them, and the
+measured positions when a floor scale exists, into three things:
+
+* channels on each sample: speed in km/h, signed acceleration in m/s² and
+  longitudinal, lateral and combined G;
+* one summary per car, the record that is stored and that every page loads;
+* the lap comparison of the analysis desk: sectors, corners and the ideal lap.
+
+Nothing here reads a database, a request or a video.
+"""
+from __future__ import annotations
+
+from collections import deque
+import math
+
+import cv2
+import numpy as np
+
+CLEAN = 1.07          # Laps more than 7% slower than the median are mistakes.
+BRAKING = -2.0        # m/s^2. Slowing harder than this starts a braking zone.
+STEP = .05            # m between points on the reference line.
+POINTS = 200          # Points per lap returned for charts and live gaps.
+HOLD = .1             # s. A record must hold this long.
+CHORD = 4             # Steps spanned by one speed reading.
+LIVE_GAP = .2         # s. A longer step between capture times starts a new run of positions.
+THRESHOLD = 1.5       # m/s². Dead band for jitter.
+GRAVITY = 9.80665     # m/s²
+MIN_G_SPEED = .35     # m/s. Headings near rest are dominated by pixel jitter.
+
+# The stored record of one car in one Run. A value is None when it cannot be measured.
+SUMMARY = ('laps', 'last', 'best', 'average', 'consistency', 'ideal',
+           'peak_speed', 'average_speed', 'distance', 'peak_g', 'observed')
+
+
+def floor_points(points, matrix, lens=None):
+    """Map camera pixels through an optional lens correction onto the floor plane of matrix."""
+    xy = np.float64(points).reshape(-1, 1, 2)
+    if lens:
+        k = np.float64(lens['K'])
+        xy = cv2.undistortPoints(xy, k, np.float64(lens['D']), P=k)
+    return cv2.perspectiveTransform(xy, np.float64(matrix))[:, 0]
+
+
+class Chord:
+    """Speed in km/h along the chord over the last CHORD steps of one continuous run.
+
+    Positions are in metres. A reading divides by rate/(t - t0), so t may be in
+    seconds with rate 1 or in frames with the frame rate. A step longer than gap,
+    a step back in time or a restart begins a new run with no reading.
+    """
+
+    def __init__(self, gap, rate=1.):
+        self.gap, self.rate = gap, rate
+        self.window = deque(maxlen=CHORD + 1)
+
+    def reset(self):
+        self.window.clear()
+
+    def push(self, t, point, *, restart=False):
+        """Return (speed or None, metres travelled since the previous position of this run)."""
+        window = self.window
+        if window and (restart or not 0 < t - window[-1][0] <= self.gap):
+            window.clear()
+        travelled = math.dist(point, window[-1][1]) if window else 0.
+        window.append((t, point))
+        first, origin = window[0]
+        if t > first:
+            return math.dist(point, origin) * self.rate / (t - first) * 3.6, travelled
+        return None, travelled
+
+
+def measure(samples, fps, project, calibrated):
+    """Annotate floor positions and speeds in place. Return the metres travelled while observed."""
+    chord = Chord(1, fps)
+    distance = 0.0
+    for row in samples:
+        frame = row['frame']
+        row['speed'] = None
+        point = None if row.get('state') == 'lost' else project(row, frame)
+        row['world'] = point
+        if 'recovery' in row:
+            recovery = row['recovery']
+            row['recovery'] = dict(recovery, world=project(recovery, frame))
+        if not calibrated or not row['observed'] or point is None:
+            chord.reset()
+            continue
+        row['speed'], travelled = chord.push(frame, point, restart=row.get('state') == 'corrected')
+        distance += travelled
+    return distance
+
+
+def _g_readings(xy, fps, step, times, weights, slope):
+    """Estimate turn rate and ground speed on the same centered window as dv/dt.
+
+    Ground coordinates follow the image convention (+Y down), so positive
+    direction changes are right turns. Course angle need not equal car yaw.
+    """
+    delta = xy[step:] - xy[:-step]
+    speeds = np.linalg.norm(delta, axis=1) * fps / step
+    tangent = np.correlate(speeds, slope, mode='valid')
+    course = np.unwrap(np.arctan2(delta[:,1], delta[:,0]))
+    mean_weights = weights / weights.sum()
+    omega = np.correlate(course, slope, mode='valid')
+    speed = np.correlate(speeds, mean_weights, mode='valid')
+    # A constant-radius chord underestimates arc speed on fast corners.
+    speed /= np.sinc(np.clip(omega * step / fps, -np.pi, np.pi) / (2*np.pi))
+    # Reject low-speed, reversing and inconsistent heading windows. Compute
+    # weighted residual variance without allocating a frame x window matrix.
+    mean = np.correlate(course, mean_weights, mode='valid')
+    variance = np.correlate(course**2, mean_weights, mode='valid') - mean**2
+    residual = variance - omega**2 * np.dot(mean_weights, times**2)
+    reliable = ((speed >= MIN_G_SPEED) & (residual <= math.radians(24)**2)
+                & (np.abs(omega) * step / fps < np.pi))
+    return zip(tangent, speed, omega, reliable)
+
+
+def acceleration(samples, fps):
+    """Signed tangential acceleration and planar G values for continuous runs."""
+    radius = max(5, round(.18 * fps))
+    # A short chord suppresses frame-to-frame localization noise. Its time stamp
+    # is the midpoint of its endpoints. Slope gives signed tangential acceleration.
+    step = max(1, round(.065 * fps))
+    times = (np.arange(2*radius + 1 - step) + step/2 - radius) / fps
+    weights = np.maximum(.25, 1 - (times/(radius/fps))**2)
+    slope = weights * times / (weights * times**2).sum()
+    for s in samples:
+        s['accel'] = s['phase'] = None
+        s['g_long'] = s['g_lat'] = s['g_total'] = s['turn_rate_dps'] = None
+    run = []
+    for row in [*samples, None]:
+        valid = row and row['observed'] and row['world'] is not None
+        if run and (not valid or row['frame'] != run[-1]['frame'] + 1 or row.get('state') == 'corrected'):
+            if len(run) > 2*radius:
+                xy = np.array([s['world'] for s in run])
+                values = _g_readings(xy, fps, step, times, weights, slope)
+                for target, (value, speed, omega, reliable) in zip(run[radius:], values):
+                    target['accel'] = float(value)
+                    target['phase'] = 'accel' if value > THRESHOLD else 'decel' if value < -THRESHOLD else 'steady'
+                    if reliable:
+                        target['g_long'] = float(value / GRAVITY)
+                        target['g_lat'] = float(speed * omega / GRAVITY)
+                        target['g_total'] = math.hypot(target['g_long'], target['g_lat'])
+                        target['turn_rate_dps'] = math.degrees(omega)
+            run = []
+        if valid:
+            run.append(row)
+
+
+def held(values, frames, fps):
+    """Highest value kept for at least HOLD seconds of consecutive frames."""
+    width = max(2, round(HOLD * fps) + 1)
+    best = None
+    run_v, run_f = [], []
+    for value, frame in [*zip(values, frames), (None, None)]:
+        if value is None or (run_f and frame != run_f[-1] + 1):
+            if len(run_v) >= width:
+                window = np.lib.stride_tricks.sliding_window_view(np.array(run_v), width)
+                peak = float(window.min(1).max())
+                best = peak if best is None else max(best, peak)
+            run_v, run_f = [], []
+        if value is not None:
+            run_v.append(value)
+            run_f.append(frame)
+    return best
+
+
+def lap_stats(times):
+    """The average is the clean average. It leaves out laps slower than CLEAN times the median."""
+    if not times:
+        return None
+    t = np.array(times, float)
+    median = float(np.median(t))
+    clean = t < median * CLEAN
+    good = t[clean]
+    ordered = np.sort(t)
+    runs = [float(t[i:i + 3].sum()) for i in range(len(t) - 2)]
+    return dict(
+        best=float(t.min()),
+        average=float(good.mean()) if len(good) else None,
+        best5=float(ordered[:5].mean()) if len(t) >= 5 else None,
+        best3_run=min(runs) if runs else None,
+        consistency=float(100 * (1 - good.std(ddof=1) / good.mean())) if len(good) >= 3 else None,
+        clean=[bool(c) for c in clean],
+        laps=len(t),
+    )
+
+
+def motion_summary(samples, fps, distance):
+    """Motion values of one car. Speeds are km/h, distance is metres or None without a scale."""
+    frames = [s['frame'] for s in samples]
+    speeds = [s['speed'] for s in samples if s.get('speed') is not None]
+    return dict(peak_speed=held([s.get('speed') for s in samples], frames, fps),
+                average_speed=float(np.mean(speeds)) if speeds else None,
+                distance=distance,
+                peak_g=held([s.get('g_total') for s in samples], frames, fps),
+                observed=sum(bool(s.get('observed', True)) for s in samples) / max(1, len(samples)))
+
+
+def car_summary(durations, motion=None, ideal=None):
+    """The one stored record of a car in a Run, from its lap durations in driving order.
+
+    A Live capture passes only durations. A recording adds motion_summary and,
+    when laps could be aligned by distance, the ideal lap.
+    """
+    stats = lap_stats(durations) or {}
+    summary = dict.fromkeys(SUMMARY)
+    summary.update(laps=len(durations), last=float(durations[-1]) if durations else None,
+                   best=stats.get('best'), average=stats.get('average'),
+                   consistency=stats.get('consistency'), ideal=ideal)
+    summary.update(motion or {})
+    return summary
+
+
+def _smooth(values, size):
+    size = min(size, len(values) - (1 - len(values) % 2))
+    if size < 3:
+        return values
+    kernel = np.ones(size) / size
+    pad = size // 2
+    padded = np.pad(values, ((pad, pad),) + ((0, 0),) * (values.ndim - 1), mode='edge')
+    if values.ndim == 1:
+        return np.convolve(padded, kernel, 'valid')
+    return np.stack([np.convolve(padded[:, k], kernel, 'valid') for k in range(values.shape[1])], 1)
+
+
+def _lap_series(samples, lap):
+    """Per-frame floor position, speed and acceleration through one lap."""
+    rows = [s for s in samples
+            if lap['start_frame'] <= s['frame'] <= lap['end_frame'] and s.get('world') is not None]
+    if len(rows) < 8:
+        return None
+    frames = np.array([s['frame'] for s in rows], float)
+    world = np.array([s['world'] for s in rows], float)
+    grid = np.arange(lap['start_frame'], lap['end_frame'] + 1, dtype=float)
+    observed = sum(1 for s in rows if s['observed']) / len(grid)
+    xy = np.stack([np.interp(grid, frames, world[:, k]) for k in (0, 1)], 1)
+    speeds = [(s['frame'], s['speed']) for s in rows if s.get('speed') is not None]
+    accel = [(s['frame'], s['accel']) for s in rows if s.get('accel') is not None]
+    v = np.interp(grid, *map(np.array, zip(*speeds))) if speeds else np.full(len(grid), np.nan)
+    a = np.interp(grid, *map(np.array, zip(*accel))) if accel else np.zeros(len(grid))
+    return grid, xy, v, a, observed
+
+
+def _progress(xy, ref):
+    """Distance along the reference for each position, never going backwards."""
+    i, out = 0, []
+    reach = 60
+    for p in xy:
+        lo, hi = max(0, i - 6), min(len(ref), i + reach)
+        j = lo + int(np.argmin(np.hypot(*(ref[lo:hi] - p).T)))
+        i = max(i, j)
+        out.append(i * STEP)
+    return np.array(out)
+
+
+def analyse_race(cars, fps, distances=None):
+    """Summaries and the lap comparison. Cars carry samples and laps as returned by the API.
+
+    distances maps a car id to its metres travelled, or is None without a floor scale.
+    """
+    out = dict(cars={})
+    for car in cars:
+        times = [l['lap_time'] for l in car['laps']]
+        summary = car_summary(times, motion_summary(car['samples'], fps, distances and distances.get(car['id'])))
+        out['cars'][str(car['id'])] = dict(
+            summary=summary,
+            stats=lap_stats(times),
+            top_speed=summary['peak_speed'],
+            max_g=summary['peak_g'],
+            laps={},
+        )
+    _track(cars, fps, out)
+    return out
+
+
+def _track(cars, fps, out):
+    series = {}
+    for car in cars:
+        for lap in car['laps']:
+            s = _lap_series(car['samples'], lap)
+            if s is not None:
+                series[car['id'], lap['lap_number']] = (lap, s)
+    candidates = [(lap['lap_time'], key) for key, (lap, s) in series.items()
+                  if s[4] > .9 and not lap.get('estimated') and not np.isnan(s[2]).all()]
+    if not candidates:
+        return
+    _, ref_key = min(candidates)
+    ref_xy = series[ref_key][1][1]
+    path = _smooth(ref_xy, 7)
+    arc = np.r_[0, np.cumsum(np.hypot(*np.diff(path, axis=0).T))]
+    length = float(arc[-1])
+    if length < 2:
+        return
+    grid = np.arange(0, length, STEP)
+    ref = np.stack([np.interp(grid, arc, path[:, k]) for k in (0, 1)], 1)
+    cuts = [0, length / 3, 2 * length / 3, length]
+    sample_at = np.linspace(0, length, POINTS + 1)
+    laps = {}
+    for key, (lap, (frames, xy, v, a, observed)) in series.items():
+        if observed < .6:
+            continue
+        q = _progress(xy, ref)
+        if q[-1] < .9 * (len(ref) - 1) * STEP:
+            continue
+        elapsed = (frames - frames[0]) / (frames[-1] - frames[0]) * lap['lap_time']
+        d = np.maximum.accumulate(q + np.arange(len(q)) * 1e-6)
+        d = np.r_[d[:-1], max(d[-1], length)]
+        at = lambda x: np.interp(x, d, elapsed)
+        on_grid = lambda values: np.interp(grid, d, values)
+        laps[key] = dict(
+            time=at(sample_at), speed=np.interp(sample_at, d, _smooth(np.nan_to_num(v), 5)),
+            v=on_grid(_smooth(np.nan_to_num(v), 5)), a=on_grid(a),
+            sectors=[float(at(b) - at(a_)) for a_, b in zip(cuts, cuts[1:])],
+            lap=lap,
+        )
+    if not laps:
+        return
+    corners = _corners(laps, grid, ref)
+    out.update(length=length, sectors=cuts, distance=sample_at.tolist(),
+               path=ref[np.minimum(len(ref) - 1, np.round(sample_at / STEP).astype(int))].tolist(),
+               corners=[dict(name=f'T{n + 1}', distance=float(grid[apex]), start=float(grid[start]),
+                             world=ref[apex].tolist()) for n, (start, apex) in enumerate(corners)])
+    for (car_id, number), lap in laps.items():
+        brakes = []
+        for start, apex in corners:
+            lo, hi = max(0, start - 25), min(len(grid) - 1, apex + 12)
+            slowest = lo + int(np.argmin(lap['v'][lo:hi]))
+            fastest = lo + int(np.argmax(lap['v'][lo:slowest + 1])) if slowest > lo else lo
+            hard = np.flatnonzero(lap['a'][fastest:slowest + 1] < BRAKING)
+            point = fastest + int(hard[0]) if len(hard) else fastest
+            brakes.append(dict(before=float(grid[apex] - grid[point]), min_speed=float(lap['v'][slowest]),
+                               world=ref[point].tolist()))
+        out['cars'][str(car_id)]['laps'][str(number)] = dict(
+            sectors=lap['sectors'], time=[round(float(x), 4) for x in lap['time']],
+            speed=[round(float(x), 2) for x in lap['speed']], brakes=brakes)
+    for car in out['cars'].values():
+        rows = list(car['laps'].values())
+        if rows:
+            best = [min(r['sectors'][k] for r in rows) for k in range(3)]
+            car['ideal'] = dict(time=sum(best), sectors=[
+                dict(time=t, lap=int(next(n for n, r in car['laps'].items() if r['sectors'][k] == t)))
+                for k, t in enumerate(best)])
+            car['summary']['ideal'] = car['ideal']['time']
+
+
+def _corners(laps, grid, ref):
+    """Braking zones shared by all cars, found from the average clean lap."""
+    times = np.array([l['lap']['lap_time'] for l in laps.values()])
+    median = np.median(times)
+    clean = [l for l in laps.values() if l['lap']['lap_time'] < median * CLEAN] or list(laps.values())
+    v = np.mean([l['v'] for l in clean], 0)
+    a = np.mean([l['a'] for l in clean], 0)
+    zone = a < BRAKING
+    edges = np.flatnonzero(np.diff(np.r_[0, zone.astype(int), 0]))
+    found = []
+    for start, end in zip(edges[::2], edges[1::2]):
+        if end - start < 8:
+            continue
+        apex = start + int(np.argmin(v[start:min(len(v), end + 20)]))
+        if found and start - found[-1][1] < 10:
+            continue
+        found.append((int(start), int(apex)))
+    return found

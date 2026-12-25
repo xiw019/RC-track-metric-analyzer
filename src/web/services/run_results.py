@@ -3,10 +3,11 @@
 import hashlib
 import json
 
+from ...analysis.metrics import SUMMARY, car_summary
 from .activity_catalogue import CatalogueUnavailable, Conflict, NotFound
 from .practice_identity import history
 from .recording_assignments import assigned_vehicles
-from .recording_store import Analysis
+from .recording_store import Analysis, read_setup
 from .result_service import saved_cars
 from .vehicle_directory import VehicleDirectory
 from .vehicle_shells import Shells
@@ -14,7 +15,7 @@ from .vehicle_shells import Shells
 
 def _published(db, links):
     """The current analysis and setup revision of each tracked link, in the caller's snapshot."""
-    rows = db.execute("""SELECT a.source, COALESCE(s.revision, 0), a.id, a.fps, a.laps_setup, a.edits
+    rows = db.execute("""SELECT a.source, COALESCE(s.revision, 0), a.id, a.fps, a.laps_setup, a.edits, a.length, a.finish
         FROM analysis a LEFT JOIN setup s ON s.source=a.source
         WHERE a.source IN (SELECT value FROM json_each(?))""", (json.dumps([link.link.id for link in links]),))
     return {source: (Analysis(*row), setup) for source, setup, *row in rows}
@@ -79,7 +80,37 @@ def _select(current, change):
     return selected
 
 
-def _live_rows(db, workspace, session, runs):
+def _car(key, run, *, link, vehicle_id, vehicle, name, review, reason, on_track, previous_shell, summary, laps):
+    """The one row of a car in a Run, for a Stint and for a recorded track.
+
+    summary is the stored metrics.car_summary. A lap starts at start and ends at end,
+    in seconds on the clock of its input. at repeats end for the current Live pages.
+    """
+    return dict(id=key, run=run, link=link, vehicle_id=vehicle_id, vehicle=vehicle, name=name,
+                review=review, reason=reason, on_track=on_track, previous_shell=previous_shell,
+                summary=summary,
+                laps=[dict(id=f"{key}/{lap['number']}", car=key, number=lap['number'], duration=lap['duration'],
+                           start=lap['start'], end=lap['end'], at=lap['end'], estimated=lap['estimated'],
+                           missed=lap['missed'], sectors=lap['sectors']) for lap in laps])
+
+
+def _vehicles(cars):
+    """Lap values of each vehicle across all of its rows, by the rule of the stored record.
+
+    A vehicle can have several Stints or recorded tracks. Their laps join in row order.
+    """
+    grouped = {}
+    for car in cars:
+        grouped.setdefault(car['vehicle_id'], []).append(car)
+    vehicles = []
+    for key, rows in grouped.items():
+        summary = car_summary([lap['duration'] for car in rows for lap in car['laps']])
+        vehicles.append(dict(vehicle_id=key, cars=[car['id'] for car in rows],
+                             **{name: summary[name] for name in SUMMARY[:5]}))
+    return vehicles
+
+
+def _live_cars(db, workspace, session, runs):
     rows = history(db, session, runs)
     journal = {}
     if not rows:
@@ -88,22 +119,27 @@ def _live_rows(db, workspace, session, runs):
     shells = Shells(db, rows)
     for row in rows:
         identity = row['vehicle_id']
-        journal.setdefault(row['run'], []).append(dict(
-            id=row['id'], run=row['run'], vehicle=row['vehicle'], vehicle_id=identity,
-            name=directory.name(identity), reason=row['reason'], review=row['review'],
-            previous_shell=not shells.current(row['id'], identity), laps=row['laps']))
+        # The Live clock never times across a gap, so a passage is never estimated.
+        laps = [dict(number=lap['number'], duration=lap['duration'], start=lap['at'] - lap['duration'],
+                     end=lap['at'], estimated=False, missed=None, sectors=None) for lap in row['laps']]
+        journal.setdefault(row['run'], []).append(_car(
+            row['id'], row['run'], link=None, vehicle_id=identity, vehicle=row['vehicle'],
+            name=directory.name(identity), review=row['review'], reason=row['reason'],
+            on_track=row['reason'] is None, previous_shell=not shells.current(row['id'], identity),
+            summary=row['summary'], laps=laps))
     return journal
 
 
-def _recorded_rows(run, link, analysis, cars, assigned):
+def _recorded_cars(run, link, analysis, cars, assigned):
     rows = []
     for car in cars:
         # Unassigned observations cannot group across links or analysis generations.
         key = f"{link}/{analysis}/{car['track']}"
         vehicle = assigned.get(car['track'])
-        rows.append(dict(id=key, run=run, link=link, vehicle_id=vehicle['id'] if vehicle else key,
-                         vehicle=vehicle and vehicle['number'], review=not vehicle, reason=None,
-                         name=vehicle['name'] if vehicle else car['name'], laps=car['laps']))
+        rows.append(_car(key, run, link=link, vehicle_id=vehicle['id'] if vehicle else key,
+                         vehicle=vehicle and vehicle['number'], name=vehicle['name'] if vehicle else car['name'],
+                         review=not vehicle, reason=None, on_track=None, previous_shell=False,
+                         summary=car['summary'], laps=car['laps']))
     return rows
 
 
@@ -132,7 +168,7 @@ def standings(workspace, session):
                   for run, result in selected.items() if result['kind'] == 'recording']
         assignments = assigned_vehicles(db, session, scopes)
         live = [run for run, result in selected.items() if result['kind'] == 'live']
-        journal = _live_rows(db, workspace, session, live)
+        journal = _live_cars(db, workspace, session, live)
         cars = saved_cars(db, [analysis for _, _, analysis in scopes])
         for run, result in selected.items():
             link = result['id']
@@ -140,8 +176,84 @@ def standings(workspace, session):
                 entries.extend(journal.get(run, ()))
                 continue
             analysis = index[link][0].id
-            entries.extend(_recorded_rows(run, link, analysis, cars[analysis], assignments.get(link, {})))
-    return dict(session_id=session, entries=entries, pending=pending, damaged_names=[])
+            entries.extend(_recorded_cars(run, link, analysis, cars[analysis], assignments.get(link, {})))
+    return dict(session_id=session, entries=entries, vehicles=_vehicles(entries), pending=pending,
+                damaged_names=[])
+
+
+def _live_state(db, run):
+    """Whether a Live Run is still being written, and the geometry of its latest Stint."""
+    open_run = db.execute('SELECT reason IS NULL FROM practice_runs WHERE id=?', (run,)).fetchone()[0]
+    row = db.execute("""SELECT g.projection FROM live_geometry g JOIN stints s ON s.id=g.stint
+        WHERE s.run=? ORDER BY s.rowid DESC LIMIT 1""", (run,)).fetchone()
+    geometry = json.loads(row[0]) if row else {}
+    mapped = 'matrix' in geometry
+    return dict(open=bool(open_run), calibrated=mapped, track_detected=mapped and bool(geometry.get('area')),
+                finish=dict(placed=len(geometry.get('finish') or ()) == 2, default=False), lap_length=None)
+
+
+def _recorded_state(db, link, analysis):
+    setup = read_setup(db, link)
+    cal, line = setup.calibration, setup.line
+    # The laps were measured at this setup revision, so a stored line means the setup has none.
+    chosen = analysis.finish is not None
+    return dict(open=False, calibrated=cal is not None,
+                track_detected=bool(cal and cal.drive_mask and cal.drive_mask.outer),
+                finish=dict(placed=chosen or bool(line and line.finish), default=chosen),
+                lap_length=analysis.length)
+
+
+def _read_metrics(workspace, db, session, run, source):
+    results, inputs = _snapshot(workspace, db, session, run)
+    if source is None:
+        result = _adopted(results, inputs.choice)
+        if result is None:
+            if results:
+                raise Conflict('Choose a result for this Run.')
+            raise NotFound('This Run has no timing result.')
+    else:
+        result = next((r for r in results if r['id'] == source), None)
+        if result is None:
+            raise NotFound('This result is not available for this Run.')
+    if result['kind'] == 'live':
+        return dict(_live_state(db, run), source='live',
+                    cars=_live_cars(db, workspace, session, [run]).get(run, [])), None
+    link = next(item for item in inputs.cameras if item.link.id == result['id'])
+    if not result['published']:
+        return None, (link, result)
+    analysis = _published(db, [link])[link.link.id][0]
+    scope = (run, link.link.id, analysis.id)
+    assigned = assigned_vehicles(db, session, [scope]).get(link.link.id, {})
+    cars = saved_cars(db, [analysis.id])[analysis.id]
+    return dict(_recorded_state(db, link.link.id, analysis), source=link.link.id,
+                cars=_recorded_cars(run, link.link.id, analysis.id, cars, assigned)), None
+
+
+def run_metrics(workspace, session, run, *, source=None, service):
+    """The stored metrics of one Run, in one shape for a recording and a Live capture.
+
+    Read the adopted result, or the named one. Nothing is measured here unless a
+    calibrated recording still waits for the geometry that only its report read prepares.
+    """
+    with workspace.catalogue.transaction() as db:
+        state, pending = _read_metrics(workspace, db, session, run, source)
+    if pending:
+        # Pending laps need the report geometry. Measure outside the read transaction.
+        link, result = pending
+        tracks, setup = result['revision'].split('.')
+        service.read(workspace.store.bound_report(workspace.home, link), setup, tracks)
+        with workspace.catalogue.transaction() as db:
+            state, pending = _read_metrics(workspace, db, session, run, source)
+        if pending:
+            raise CatalogueUnavailable('Timing summary pending. Try again.')
+    cars = state.pop('cars')
+    return dict(session_id=session, run_id=run, **state,
+                cars=[dict(id=car['id'], label=car['name'], review=car['review'], on_track=car['on_track'],
+                           vehicle_id=car['vehicle_id'], vehicle=car['vehicle'], **car['summary']) for car in cars],
+                vehicles=_vehicles(cars),
+                laps=[dict(id=lap['id'], car=lap['car'], number=lap['number'], duration=lap['duration'],
+                           start=lap['start'], estimated=lap['estimated'], missed=lap['missed'],
+                           sectors=lap['sectors']) for car in cars for lap in car['laps']])
 
 
 def run_results(workspace, session, run, *, change=None, service=None):

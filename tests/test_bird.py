@@ -8,7 +8,8 @@ import cv2
 import numpy as np
 from fastapi import HTTPException
 
-from src.core.bird import ProjectionInputs, TrackPlane, acceleration, file_key
+from src.analysis.metrics import acceleration
+from src.core.bird import ProjectionInputs, TrackPlane, file_key
 from src.domain.activity import SourceLink
 from src.web.services.activity_catalogue import RecordingView, RunRecording
 from src.web.services.recording_store import ReportSource, Setup

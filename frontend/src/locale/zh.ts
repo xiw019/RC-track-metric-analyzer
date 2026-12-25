@@ -1212,6 +1212,8 @@ export const zh: Readonly<Record<string, string>> = {
   "Open report": "打开报告",
   "Saved report": "查看已保存的报告",
   "No finish line is set. Lap times are unavailable.": "未设置终点线，无法计算圈速。",
+  "No finish line was set. Laps are timed from a default line at the entry of the longest straight.":
+    "未设置终点线。圈速按默认起点线计算，该线位于最长直道的入口。",
   "Reconnect the original video and open its report to prepare offline analysis.":
     "请重新连接原视频并打开报告，以便离线分析。",
   Before: "之前",

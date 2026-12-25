@@ -7,6 +7,7 @@ PUT /api/activities/{key}/order path:key:string body:application/json:RunOrder
 POST /api/activities/{key}/runs path:key:string body:application/json:RunCreate
 POST /api/activities/{key}/runs/import path:key:string body:application/json:RunImport
 PUT /api/activities/{key}/runs/{run_id} path:key:string path:run_id:string body:application/json:RunDraft
+GET /api/activities/{key}/runs/{run_id}/metrics path:key:string path:run_id:string query:source?:null|string
 GET /api/activities/{key}/runs/{run_id}/results path:key:string path:run_id:string
 PUT /api/activities/{key}/runs/{run_id}/results path:key:string path:run_id:string body:application/json:AdoptResult
 POST /api/activities/{key}/runs/{run_id}/sources path:key:string path:run_id:string body:application/json:LinkDraft

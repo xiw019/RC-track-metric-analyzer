@@ -1,4 +1,4 @@
-"""Register to a reference frame, rectify the ground, and measure along-track acceleration."""
+"""Register to a reference frame and rectify the ground."""
 from __future__ import annotations
 
 import hashlib
@@ -13,12 +13,10 @@ from zipfile import BadZipFile
 import cv2
 import numpy as np
 
+from ..analysis.metrics import THRESHOLD
 from .track_alignment import align_frames
 from .tile_fit import camera_pixels, fit_tiles
 
-THRESHOLD = 1.5  # m/s², dead band for jitter
-GRAVITY = 9.80665  # m/s²
-MIN_G_SPEED = .35  # m/s, headings near rest are dominated by pixel jitter
 CACHE_VERSION = 3
 
 
@@ -94,6 +92,22 @@ class ProjectionInputs:
     grid: dict | None = None
 
 
+def reference_pixels(matrix, lens, positions):
+    """Camera pixels on the reference frame of floor positions in metres."""
+    if not positions:
+        return []
+    inverse = np.linalg.inv(matrix)
+    if any(_project(inverse, p) is None for p in positions):
+        raise ValueError('Choose endpoints on the visible track.')
+    pixels = camera_pixels(positions, inverse, lens)
+    # Outside the usable lens area, distortion can fold back onto the image.
+    for requested, point in zip(positions, _rectify(pixels, lens)):
+        floor = _project(matrix, point)
+        if floor is None or math.dist(floor, requested) > .01:
+            raise ValueError('Choose endpoints inside the visible track or use the camera view.')
+    return pixels.tolist()
+
+
 class FloorProjection:
     """Reference image geometry, independent of the replay crop and camera motion."""
     def __init__(self, video, folder, cal, manual_matrix, *, inputs: ProjectionInputs | None = None):
@@ -139,18 +153,7 @@ class FloorProjection:
         self.plane_key = _key([file_key(video), self.reference, self.matrix.tolist(), self.lens])
 
     def reference_pixels(self, positions):
-        if not positions:
-            return []
-        inverse = np.linalg.inv(self.matrix)
-        if any(_project(inverse, p) is None for p in positions):
-            raise ValueError('Choose endpoints on the visible track.')
-        pixels = camera_pixels(positions, inverse, self.lens)
-        # Outside the usable lens area, distortion can fold back onto the image.
-        for requested, point in zip(positions, _rectify(pixels, self.lens)):
-            floor = _project(self.matrix, point)
-            if floor is None or math.dist(floor, requested) > .01:
-                raise ValueError('Choose endpoints inside the visible track or use the camera view.')
-        return pixels.tolist()
+        return reference_pixels(self.matrix, self.lens, positions)
 
 
 class GroundMotion:
@@ -165,6 +168,9 @@ class GroundMotion:
         self.finish = [self.world(p, cal.finish_reference) for p in cal.finish]
         if any(p is None for p in self.finish):
             self.finish = []
+
+    def reference_pixels(self, positions):
+        return reference_pixels(self.matrix, self.lens, positions)
 
     def world(self, point, frame):
         if not 0 <= frame < len(self.ok) or (not self.fixed and not self.ok[frame]):
@@ -284,63 +290,7 @@ class TrackPlane(FloorProjection):
                               planeKey=self.plane_key,
                               gridOrigin=px([0., 0.] if self.grid or self.fit else self.corners[0]),
                               fit=self.fit,
-                              ppm=ppm, finish=[px(p) for p in self.finish], reference=self.reference,
+                              ppm=ppm, finish=[px(p) for p in self.finish],
+                              reference=self.reference,
                               aligned=int(self.in_range.sum()), total=len(self.in_range), source=source, fixed=self.ground.fixed,
                               rectified=bool(self.lens), threshold=THRESHOLD)
-
-
-def _g_readings(xy, fps, step, times, weights, slope):
-    """Estimate turn rate and ground speed on the same centered window as dv/dt.
-
-    Ground coordinates follow the image convention (+Y down), so positive
-    direction changes are right turns. Course angle need not equal car yaw.
-    """
-    delta = xy[step:] - xy[:-step]
-    speeds = np.linalg.norm(delta, axis=1) * fps / step
-    tangent = np.correlate(speeds, slope, mode='valid')
-    course = np.unwrap(np.arctan2(delta[:,1], delta[:,0]))
-    mean_weights = weights / weights.sum()
-    omega = np.correlate(course, slope, mode='valid')
-    speed = np.correlate(speeds, mean_weights, mode='valid')
-    # A constant-radius chord underestimates arc speed on fast corners.
-    speed /= np.sinc(np.clip(omega * step / fps, -np.pi, np.pi) / (2*np.pi))
-    # Reject low-speed, reversing and inconsistent heading windows. Compute
-    # weighted residual variance without allocating a frame x window matrix.
-    mean = np.correlate(course, mean_weights, mode='valid')
-    variance = np.correlate(course**2, mean_weights, mode='valid') - mean**2
-    residual = variance - omega**2 * np.dot(mean_weights, times**2)
-    reliable = ((speed >= MIN_G_SPEED) & (residual <= math.radians(24)**2)
-                & (np.abs(omega) * step / fps < np.pi))
-    return zip(tangent, speed, omega, reliable)
-
-
-def acceleration(samples, fps):
-    """Signed tangential acceleration and planar G values for continuous runs."""
-    radius = max(5, round(.18 * fps))
-    # A short chord suppresses frame-to-frame localization noise. Its time stamp
-    # is the midpoint of its endpoints. Slope gives signed tangential acceleration.
-    step = max(1, round(.065 * fps))
-    times = (np.arange(2*radius + 1 - step) + step/2 - radius) / fps
-    weights = np.maximum(.25, 1 - (times/(radius/fps))**2)
-    slope = weights * times / (weights * times**2).sum()
-    for s in samples:
-        s['accel'] = s['phase'] = None
-        s['g_long'] = s['g_lat'] = s['g_total'] = s['turn_rate_dps'] = None
-    run = []
-    for row in [*samples, None]:
-        valid = row and row['observed'] and row['world'] is not None
-        if run and (not valid or row['frame'] != run[-1]['frame'] + 1 or row.get('state') == 'corrected'):
-            if len(run) > 2*radius:
-                xy = np.array([s['world'] for s in run])
-                values = _g_readings(xy, fps, step, times, weights, slope)
-                for target, (value, speed, omega, reliable) in zip(run[radius:], values):
-                    target['accel'] = float(value)
-                    target['phase'] = 'accel' if value > THRESHOLD else 'decel' if value < -THRESHOLD else 'steady'
-                    if reliable:
-                        target['g_long'] = float(value / GRAVITY)
-                        target['g_lat'] = float(speed * omega / GRAVITY)
-                        target['g_total'] = math.hypot(target['g_long'], target['g_lat'])
-                        target['turn_rate_dps'] = math.degrees(omega)
-            run = []
-        if valid:
-            run.append(row)

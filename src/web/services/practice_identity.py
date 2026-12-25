@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 
+from ...analysis.metrics import car_summary
 from .activity_catalogue import VISIBLE_RUNS, Conflict, NotFound
 from .vehicle_shells import CURRENT_SHELL
 
@@ -112,13 +113,15 @@ def history(db, session, runs=None):
     require_session(db, session)
     if runs == []:
         return []
-    rows = db.execute(f"""SELECT s.id, s.run, s.vehicle, s.started, s.seen, s.reason, r.created,
+    rows = db.execute(f"""SELECT s.id, s.run, s.vehicle, s.started, s.seen, s.reason, s.summary, r.created,
         e.id AS entry_id, e.vehicle_id, {REVISION} AS revision, {REVIEW} AS review
         FROM {VISIBLE_STINTS}
         JOIN practice_entries e ON e.session=r.session AND e.number=s.vehicle
         WHERE r.session=:session AND (:runs IS NULL OR s.run IN (SELECT value FROM json_each(:runs)))
         ORDER BY s.rowid""", dict(session=session, runs=None if runs is None else json.dumps(runs)))
-    records = {row['id']: dict(row, review=bool(row['review']), laps=[]) for row in rows}
+    records = {row['id']: dict(row, review=bool(row['review']), laps=[],
+                               summary=json.loads(row['summary']) if row['summary'] else car_summary([]))
+               for row in rows}
     if not records:
         return []
     keys = (json.dumps(list(records)),)

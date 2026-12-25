@@ -9,9 +9,8 @@ from unittest.mock import patch
 
 from practice_journal import read_history
 from src.analysis.trajectory_csv import trajectory_csv
-from src.core.lap_detector import LapDetector
+from src.analysis.timing import LIVE, Clock, session_laps
 from src.domain.activity import ActivitySession
-from src.domain.practice import Gate
 from src.live.session import LiveSession
 from src.web.routes.live import StintMove
 from src.web.services.activity_catalogue import Conflict
@@ -109,10 +108,10 @@ class ReviewTests(unittest.TestCase):
             points = [(88, 50), *((x, 50) for x in middle), (middle[-1], 130), (155, 130),
                       (95, 130), (45, 130), (45, 80), (45, 50), (45, 50),
                       (65, 50), (75, 50), (85, 50), (100, 50), (110, 50)]
-            gate = Gate(line)
-            live = [lap[1] for i, p in enumerate(points) if (lap := gate.observe(i/10, p))]
+            gate = Clock(line, LIVE)
+            live = [lap.duration for i, p in enumerate(points) if (lap := gate.observe(i/10, p))]
             rows = [dict(frame=i, x=x, y=y, observed=True) for i, (x, y) in enumerate(points)]
-            replay = LapDetector(*line).detect_session_laps(rows, 10, world=False)
+            replay = session_laps(rows, 10, line, world=False)
             self.assertEqual(len(live), expected)
             self.assertEqual(len(replay), expected)
             for duration, lap in zip(live, replay):

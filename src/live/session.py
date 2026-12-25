@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 
 from .continuous import Continuous
+from .practice import now_rows
 from .devices import CameraDevice
 from .receiver import HEIGHT, WIDTH, Receiver, WindowsReceiver, frame_rate, free_port, lan_addresses
 from .track import TrackMap, scan_track
@@ -457,6 +458,7 @@ class LiveSession:
             result['unlinked_clips'] = p.store.unlinked_clips
         if self._track_state:
             result['track'] = self._map.describe(result) if self._map else dict(state=self._track_state)
+        result['now'] = now_rows(result['cars'])
         for car in result['cars']:
             car.pop('trail', None)
 

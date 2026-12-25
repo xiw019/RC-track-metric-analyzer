@@ -439,7 +439,9 @@ class ReportReopenTests(unittest.TestCase):
         fresh = self.client.get(self.open_editor, headers=self.headers).raise_for_status()
         self.assertNotEqual(first.headers['X-RC-Setup'], fresh.headers['X-RC-Setup'])
         self.assertEqual(fresh.json()['video']['calibration']['finish'], [])
-        self.assertEqual(fresh.json()['result']['cars'][0]['laps'], [])
+        # Without a line from the driver the report times the laps from the default line.
+        self.assertFalse(first.json()['result']['finish']['default'])
+        self.assertTrue(fresh.json()['result']['finish']['default'])
 
     def test_peer_finish_change_between_metadata_and_report_rejects_every_stale_read(self):
         previous = self.setup_headers()
@@ -458,7 +460,8 @@ class ReportReopenTests(unittest.TestCase):
             self.assertEqual(fresh.headers['X-RC-Setup'], current['X-RC-Setup'])
             self.assertEqual(fresh.headers['X-RC-Tracks'], before.headers['X-RC-Tracks'])
             self.assertEqual(fresh.json()['calibration']['finish'], [])
-            self.assertEqual(fresh.json()['cars'][0]['laps'], [])
+            self.assertFalse(before.json()['finish']['default'])
+            self.assertTrue(fresh.json()['finish']['default'])
             measure.reset_mock()
             self.assert_setup_conflict(self.client.get(self.online, headers=previous))
             measure.assert_not_called()
@@ -477,9 +480,10 @@ class ReportReopenTests(unittest.TestCase):
             self.assert_setup_conflict(self.client.get(self.online, headers=previous))
         fresh = self.client.get(self.online, headers=self.setup_headers()).raise_for_status()
         self.assertEqual(fresh.json()['calibration']['finish'], [])
-        self.assertEqual(fresh.json()['cars'][0]['laps'], [])
+        self.assertTrue(fresh.json()['finish']['default'])
         self.video.unlink()
-        self.assertEqual(self.read(self.saved)['cars'][0]['laps'], [])
+        self.assertTrue(self.read(self.saved)['finish']['default'])
+        self.assertEqual(self.read(self.saved)['cars'][0]['laps'], fresh.json()['cars'][0]['laps'])
 
     def test_waiting_reader_cannot_replace_newer_offline_geometry(self):
         original = self.client.get(self.editor).raise_for_status()

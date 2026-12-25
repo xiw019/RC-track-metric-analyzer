@@ -152,7 +152,7 @@ class PracticeStore:
                 if db.execute("""SELECT 1 FROM stints WHERE run=? AND vehicle=?
                         AND (reason IS NULL OR seen>=?)""", (run, vehicle, at)).fetchone():
                     raise Conflict('This car was already on track at that time.')
-            db.execute('INSERT INTO stints VALUES(?,?,?,?,?,?,NULL)',
+            db.execute('INSERT INTO stints VALUES(?,?,?,?,?,?,NULL,NULL)',
                        (stint, run, vehicle, at, at, json.dumps(profile)))
             identity.add_track(db, stint, at, method, profile)
             if self.projection:

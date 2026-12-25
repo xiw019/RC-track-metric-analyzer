@@ -86,6 +86,10 @@ class Analysis:
     fps: float
     laps_setup: int | None
     edits: int
+    # Lap length in metres that the stored sectors divide, when laps align by distance.
+    length: float | None = None
+    # JSON of the finish line the system chose for these laps. None when the driver placed the line.
+    finish: str | None = None
 
     @property
     def version(self) -> str:
@@ -94,7 +98,7 @@ class Analysis:
 
 
 def current_analysis(db, source: str) -> Analysis | None:
-    row = db.execute('SELECT id, fps, laps_setup, edits FROM analysis WHERE source=?',
+    row = db.execute('SELECT id, fps, laps_setup, edits, length, finish FROM analysis WHERE source=?',
                      (source,)).fetchone() if db is not None else None
     return Analysis(*row) if row else None
 

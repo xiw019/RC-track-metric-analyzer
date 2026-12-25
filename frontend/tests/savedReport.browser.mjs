@@ -58,11 +58,13 @@ export async function checkSavedReport(page, origin) {
     await button("Amber").click();
     await page.getByRole("alert").getByText(/Calibration changed/).waitFor();
     await button("Reload").click();
-    await page.getByText("No finish line is set. Lap times are unavailable.").waitFor();
-    await row.waitFor();
-    const [car, count, ...times] = await row.locator("td").allInnerTexts();
-    assert.deepEqual([car, count], ["Amber", "0"]);
-    assert.ok(times.every((value) => !/\d/.test(value)), "Old lap times survived a finish clear");
+    // Without a line from the driver the laps come from the default line. One lap fits it.
+    await row.locator("td").nth(1).getByText("1", { exact: true }).waitFor();
+    const [car, count, last] = await row.locator("td").allInnerTexts();
+    assert.deepEqual([car, count], ["Amber", "1"]);
+    assert.ok(Number(last) > 8.01 && Number(last) < 8.74, "Old lap times survived a finish clear");
+    assert.equal(await page.getByText("No finish line is set. Lap times are unavailable.").count(), 0);
+    await page.getByText("Laps are timed from a default line at the entry of the longest straight.").waitFor();
     await back.press("Enter");
     await saved.and(page.locator(":focus")).waitFor();
   } finally {

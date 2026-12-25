@@ -139,8 +139,21 @@
       "end_estimated": false
      }
     ],
+    "summary": {
+     "laps": 2,
+     "last": 8.748881,
+     "best": 8.001119,
+     "average": 8.375,
+     "consistency": null,
+     "ideal": 8.001119,
+     "peak_speed": 6.205879,
+     "average_speed": 4.62257,
+     "distance": 24.93645,
+     "peak_g": 0.13756,
+     "observed": 1.0
+    },
     "stats": {
-     "top_speed": 6.213062,
+     "top_speed": 6.205879,
      "best_lap_number": 1,
      "best_lap_time": 8.001119,
      "best_lap_estimated": false,
@@ -150,6 +163,31 @@
     }
    }
   ],
+  "finish": {
+   "placed": true,
+   "default": false,
+   "line": [
+    [
+     160.0,
+     10.0
+    ],
+    [
+     160.0,
+     60.0
+    ]
+   ],
+   "frame": 0,
+   "world": [
+    [
+     10.0,
+     13.4
+    ],
+    [
+     10.0,
+     14.4
+    ]
+   ]
+  },
   "chrono": {
    "cars": {
     "7": {

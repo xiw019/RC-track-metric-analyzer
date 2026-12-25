@@ -12,10 +12,10 @@ import cv2
 import numpy as np
 from run_fixture import RunClient, act_as, publish_tracks, save_setup
 
-from src.core.lap_detector import LapDetector
+from src.analysis.timing import Clock, Policy, default_finish, session_laps
 from src.web.api import create_api
 from src.web.measurements import analyse, matrix_for
-from src.web.schemas import Calibration
+from src.web.schemas import Calibration, TimingLine
 
 
 GATE = ((20., 20.), (30., 20.))
@@ -146,9 +146,8 @@ class TimingTests(unittest.TestCase):
 
     def test_subframe_timestamps_and_video_frame_indices(self):
         points = [(10,25,17),(11,25,21),(12,31,22),(13,31,19),(14,25,19),(15,25,24)]
-        detector = LapDetector(*GATE)
-        observations = ((i, frame, (x, y), False) for i, (frame, x, y) in enumerate(points))
-        lap, = detector._time(observations, fps=10, min_frames=1)
+        rows = [dict(frame=frame, x=x, y=y, observed=True) for frame, x, y in points]
+        lap, = session_laps(rows, 10, GATE, world=False, policy=Policy(minimum=1, gap=1, bridge=True, lock=False))
         self.assertEqual((lap.start_frame, lap.end_frame), (11,15))
         self.assertEqual((lap.traj_start_idx, lap.traj_end_idx), (1,5))
         self.assertAlmostEqual(lap.start_time, 1.075)
@@ -160,11 +159,10 @@ class TimingTests(unittest.TestCase):
         rows = circuit()
         for row in rows:
             row['x'] = 0
-        detector = LapDetector(*reversed(GATE))
-        self.assertFalse(detector.detect_session_laps(rows, 30, world=False))
+        self.assertFalse(session_laps(rows, 30, GATE[::-1], world=False))
         rows[20].update(observed=False, state='predicted')
         del rows[21]
-        first, second = detector.detect_session_laps(rows, 30, world=True)
+        first, second = session_laps(rows, 30, GATE, world=True)
         self.assertEqual((first.start_frame, first.end_frame, second.end_frame), (3,43,73))
         self.assertEqual((first.traj_start_idx, first.traj_end_idx), (3,42))
         self.assertTrue(first.has_gaps)
@@ -179,7 +177,7 @@ class TimingTests(unittest.TestCase):
             with self.subTest(state=state):
                 rows = circuit()
                 rows[43].update(state=state, observed=state=='unaligned', world=None)
-                first, second = LapDetector(*GATE).detect_session_laps(rows, 30, world=True)
+                first, second = session_laps(rows, 30, GATE, world=True)
                 self.assertTrue(first.estimated and first.end_estimated and first.has_gaps)
                 self.assertTrue(second.estimated and second.start_estimated and second.has_gaps)
                 self.assertFalse(first.start_estimated or second.end_estimated)
@@ -193,20 +191,19 @@ class TimingTests(unittest.TestCase):
         rows = circuit()
         for i in range(37, 47):
             rows[i].update(observed=False, state='lost', x=0, y=0, world=None)
-        detector = LapDetector(*GATE)
-        first, second = detector.detect_session_laps(rows, 30, world=True)
+        first, second = session_laps(rows, 30, GATE, world=True)
         expected = 36 + 11 * (20 - rows[36]['y']) / (rows[47]['y'] - rows[36]['y'])
         self.assertTrue(first.end_estimated and second.start_estimated)
         self.assertAlmostEqual(first.end_time, expected/30)
         self.assertEqual(first.traj_end_idx, math.ceil(expected))
         self.assertEqual(first.missing_frames + second.missing_frames, 10)
-        self.assertFalse(detector.detect_session_laps(rows[:47], 30, world=True))
-        self.assertFalse(detector.detect_session_laps(rows[37:], 30, world=True))
+        self.assertFalse(session_laps(rows[:47], 30, GATE, world=True))
+        self.assertFalse(session_laps(rows[37:], 30, GATE, world=True))
         # A hidden return outside the ends of the gate is no extra pass.
         rows = circuit()
         for i in range(15, 31):
             rows[i]['observed'] = False
-        first, second = detector.detect_session_laps(rows, 30, world=True)
+        first, second = session_laps(rows, 30, GATE, world=True)
         self.assertFalse(first.estimated)
         self.assertEqual(first.missing_frames, 16)
         self.assertFalse(second.has_gaps)
@@ -230,22 +227,21 @@ class TimingTests(unittest.TestCase):
         rows = circuit()
         rows[20]['world'] = None
         rows[21]['state'] = 'corrected'
-        detector = LapDetector(*GATE)
-        first, second = detector.detect_session_laps(rows, 30, world=True)
+        first, second = session_laps(rows, 30, GATE, world=True)
         self.assertTrue(first.has_gaps)
         self.assertFalse(first.estimated)
         self.assertEqual(first.missing_frames, 1)
         rows[21]['state'] = 'initialized'
-        lap, = detector.detect_session_laps(rows, 30, world=True)
+        lap, = session_laps(rows, 30, GATE, world=True)
         self.assertEqual(lap.start_frame, second.start_frame)
 
     def test_manual_reset_discards_lap_in_progress(self):
         rows = circuit()
         rows[20]['state'] = 'corrected'
-        lap, = LapDetector(*GATE).detect_session_laps(rows, 30, world=True)
+        lap, = session_laps(rows, 30, GATE, world=True)
         self.assertEqual((lap.lap_number, lap.start_frame, lap.end_frame), (1,43,73))
         rows[43].update(state='corrected', observed=False)
-        self.assertFalse(LapDetector(*GATE).detect_session_laps(rows, 30, world=True))
+        self.assertFalse(session_laps(rows, 30, GATE, world=True))
 
     def test_interpolated_fastest_lap_preserves_missing_telemetry(self):
         rows = circuit()
@@ -260,14 +256,15 @@ class TimingTests(unittest.TestCase):
         self.assertIsNone(car['samples'][73]['g_total'])
 
     def test_touches_reverse_passes_and_chatter_do_not_count(self):
-        detector = LapDetector(*GATE)
+        clock = Clock(GATE, Policy(minimum=1, gap=1, bridge=True, lock=False))
         touch = [(25,17), (25,20), (25,17), (25,20), (26,20), (25,21)]
-        events = detector._events((i, i, point, False) for i, point in enumerate(touch))
-        self.assertFalse(any(event is not None for event in events))
+        for i, point in enumerate(touch):
+            clock.observe(i, point)
+            self.assertIsNone(clock.start)
         wobble = [dict(frame=i, x=25, y=20.01 if (i//10) % 2 else 19.99, observed=True)
                   for i in range(80)]
-        self.assertFalse(detector.detect_session_laps(wobble, 30, world=False))
-        self.assertFalse(detector.detect_session_laps(circuit(), 120, world=False))
+        self.assertFalse(session_laps(wobble, 30, GATE, world=False))
+        self.assertFalse(session_laps(circuit(), 120, GATE, world=False))
 
     def test_fastest_lap_stats_are_per_car_and_exclude_partial_laps(self):
         raw = dict(video=dict(fps=30), cars=[dict(id=1,samples=circuit()),
@@ -311,3 +308,121 @@ class TimingTests(unittest.TestCase):
                 self.assertEqual(rows[43]['lap_estimated'], '1')
                 self.assertEqual(rows[43]['lap_has_gaps'], '1')
                 self.assertAlmostEqual(float(rows[43]['lap_time_s']), 1.)
+
+
+def stadium(d, straight=240., radius=40.):
+    """An oval with two straights. d is the distance from the start of the top straight."""
+    length = 2 * straight + 2 * math.pi * radius
+    d %= length
+    if d < straight:
+        return 60 + d, 50.
+    d -= straight
+    if d < math.pi * radius:
+        return 300 + radius * math.sin(d / radius), 90 - radius * math.cos(d / radius)
+    d -= math.pi * radius
+    if d < straight:
+        return 300 - d, 130.
+    a = (d - straight) / radius
+    return 60 - radius * math.sin(a), 90 + radius * math.cos(a)
+
+
+def one_straight(d, lane=100., weave=30.):
+    """A 300 px straight along y=300 driven in +x, and a weaving return one lane above it."""
+    straight, radius = 300., lane / 2
+    d %= 2 * straight + math.tau * radius
+    if d < straight:
+        return 50 + d, 300.
+    d -= straight
+    if d < math.pi * radius:
+        return 350 + radius * math.sin(d / radius), 300 - radius + radius * math.cos(d / radius)
+    d -= math.pi * radius
+    if d < straight:
+        return 350 - d, 300 - lane + weave * math.sin(math.tau * 3 * d / straight)
+    a = (d - straight) / radius
+    return 50 - radius * math.sin(a), 300 - radius - radius * math.cos(a)
+
+
+def driven(shape, length, periods, lead=0.):
+    """One row per frame. Each lap slows in the same places, so a lap from any line lasts its period."""
+    rows, start = [], 0
+    for period in periods:
+        for frame in range(period):
+            u = frame / period
+            x, y = shape((u - .04 * math.sin(math.tau * 2 * u) + lead) * length)
+            rows.append(dict(frame=start + frame, observed=True, state='tracked', x=x, y=y,
+                             bbox=[x - 5, y - 5, 10, 10]))
+        start += period
+    return rows
+
+
+class DefaultFinishTests(unittest.TestCase):
+    def choose(self, rows, fps=20):
+        path = [(row['frame'], (row['x'], row['y'])) for row in rows if row['observed']]
+        return default_finish(path, 10, gap=.25 * fps)
+
+    def test_oval_gets_a_line_across_the_entry_of_a_straight_and_keeps_its_lap_times(self):
+        periods = (160, 160, 160, 160)
+        rows = driven(stadium, 480 + 80 * math.pi, periods, lead=.3)
+        chosen = self.choose(rows)
+        (ax, ay), (bx, by) = chosen['line']
+        # The diagonal D of the path is 331 px. The entry lies 0.1 D into a straight, at a right angle to it.
+        self.assertAlmostEqual(ax, bx, delta=.5)
+        self.assertIn(round((ay + by) / 2), (50, 130))
+        entry = ax - 60 if (ay + by) / 2 < 90 else 300 - ax
+        self.assertTrue(20 < entry < 80, entry)
+        # 1.5 car sizes beyond the single driven line on each side, and far from the other straight.
+        self.assertAlmostEqual(abs(ay - by), 30, delta=.5)
+        laps = session_laps(rows, 20, chosen['line'], world=False)
+        self.assertEqual(len(laps), len(periods) - 1)
+        for lap in laps:
+            self.assertAlmostEqual(lap.lap_time * 20, 160, delta=.1)
+            self.assertFalse(lap.estimated)
+
+    def test_the_one_long_straight_wins_and_a_neighbouring_lane_cannot_cross_the_line(self):
+        rows = driven(one_straight, 600 + 100 * math.pi, (200, 200, 200))
+        chosen = self.choose(rows)
+        (ax, ay), (bx, by) = chosen['line']
+        self.assertAlmostEqual(ax, bx, delta=.5)
+        self.assertTrue(50 < ax < 150, ax)
+        # 1.5 car sizes beyond the driven line on each side. The return lane is 70 px away.
+        self.assertEqual([round(ay), round(by)], [285, 315])
+        laps = session_laps(rows, 20, chosen['line'], world=False)
+        self.assertEqual([round(lap.lap_time * 20, 1) for lap in laps], [200., 200.])
+        # Passes one car apart are the same straight, and the line covers all of them.
+        wide = [dict(row, y=row['y'] + 8 * (row['frame'] // 200)) for row in rows]
+        (_, ay), (_, by) = self.choose(wide)['line']
+        self.assertEqual([round(ay), round(by)], [285, 331])
+        # A return lane that weaves 16 to 28 px away stops the line halfway to its nearest pass.
+        near = lambda d: one_straight(d, lane=22., weave=6.)
+        rows = driven(near, 600 + 22 * math.pi, (200, 200, 200))
+        (_, ay), (_, by) = line = self.choose(rows)['line']
+        self.assertEqual(round(by), 315)
+        self.assertTrue(286 <= ay <= 292, ay)
+        self.assertEqual([round(lap.lap_time * 20, 1) for lap in session_laps(rows, 20, line, world=False)],
+                         [200., 200.])
+
+    def test_no_line_without_a_sustained_path(self):
+        rows = driven(stadium, 480 + 80 * math.pi, (160,))
+        self.assertIsNone(self.choose(rows[:12]))
+        # A parked car jitters inside its own size.
+        parked = [dict(row, x=100 + (row['frame'] % 3), y=80.) for row in rows]
+        self.assertIsNone(self.choose(parked))
+        self.assertIsNone(default_finish([], 10, gap=5))
+        # Positions a second apart are separate runs, each too short to judge.
+        self.assertIsNone(self.choose([dict(row, frame=row['frame'] * 20) for row in rows[:60]]))
+
+    def test_recording_without_a_line_is_timed_from_the_default_and_says_so(self):
+        rows = driven(stadium, 480 + 80 * math.pi, (160, 160, 160), lead=.3)
+        raw = dict(video=dict(fps=20), cars=[dict(id=1, samples=rows), dict(id=2, samples=rows[:330])])
+        result = analyse(raw, None)
+        finish = result['finish']
+        self.assertEqual((finish['placed'], finish['default'], finish['world']), (True, True, None))
+        self.assertEqual(finish['line'], self.choose(rows)['line'])
+        self.assertTrue(0 <= finish['frame'] < len(rows))
+        self.assertEqual([len(car['laps']) for car in result['cars']], [2, 1])
+        self.assertEqual(result['cars'][0]['summary']['laps'], 2)
+        # A line from the driver always replaces it.
+        drawn = analyse(raw, None, timing=TimingLine(finish=[(200, 30), (200, 70)]))
+        self.assertEqual(drawn['finish'], dict(placed=True, default=False, line=[(200, 30), (200, 70)],
+                                              frame=0, world=None))
+        self.assertEqual(len(drawn['cars'][0]['laps']), 2)
