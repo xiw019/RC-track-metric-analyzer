@@ -21,6 +21,7 @@ _WORK = 1280        # long side used to propose tiles
 _REACH = 4          # crossings within this many tiles predict the next one
 _JUMP = 3           # rails and stickers hide crossings: look this far past them
 _LIMIT = 40         # tiles from the seed in any direction
+_ENOUGH = 20        # crossings. Fewer can fit a floor at a false scale
 _MAX_POINTS = 96    # the tile fit accepts at most this many
 
 
@@ -390,12 +391,16 @@ def _grow(gray, known, floor, budget=600):
     tried = {}
     while len(known) < budget:
         steps = range(-_JUMP, _JUMP + 1)
-        frontier = {(i+a, j+b) for i, j in known for a in steps for b in steps} - set(known)
+        frontier = {}
+        for i, j in known:
+            for a in steps:
+                for b in steps:
+                    key, gap = (i+a, j+b), max(abs(a), abs(b))
+                    if frontier.get(key, _JUMP + 1) > gap:
+                        frontier[key] = gap
         added = False
         # Nearest first: a close crossing improves the prediction of a far one.
-        def gap(index):
-            return min(max(abs(index[0]-i), abs(index[1]-j)) for i, j in known)
-        for index in sorted(frontier, key=lambda k: (gap(k), k)):
+        for index in sorted(frontier.keys() - known.keys(), key=lambda k: (frontier[k], k)):
             if max(map(abs, index)) > _LIMIT:
                 continue
             matrix, support = _local(known, index)
@@ -412,26 +417,32 @@ def _grow(gray, known, floor, budget=600):
     return known
 
 
+def _misfit(known, index):
+    """Distance in tiles between a crossing and the prediction of its neighbours."""
+    matrix, support = _local(known, index)
+    if matrix is None:
+        return 0. if support else math.inf
+    try:
+        back = cv2.perspectiveTransform(np.float64([[known[index]]]), np.linalg.inv(matrix))[0, 0]
+    except np.linalg.LinAlgError:
+        return 0.
+    return float(np.linalg.norm(back - index))
+
+
 def _prune(known):
     """Remove crossings that their neighbours do not predict."""
+    errors = {}
     while len(known) >= 8:
-        worst, drop = .14, None
-        for index, pixel in known.items():
-            matrix, support = _local(known, index)
-            if matrix is None:
-                if support == 0 and len(known) > 4:
-                    worst, drop = math.inf, index
-                continue
-            try:
-                back = cv2.perspectiveTransform(np.float64([[pixel]]), np.linalg.inv(matrix))[0, 0]
-            except np.linalg.LinAlgError:
-                continue
-            error = float(np.linalg.norm(back - index))
-            if error > worst:
-                worst, drop = error, index
-        if drop is None:
+        for index in known:
+            if index not in errors:
+                errors[index] = _misfit(known, index)
+        worst = max(known, key=errors.get)
+        if errors[worst] <= .14:
             break
-        del known[drop]
+        del known[worst]
+        # Only the neighbours used this crossing for their prediction.
+        errors = {k: e for k, e in errors.items()
+                  if max(abs(k[0]-worst[0]), abs(k[1]-worst[1])) > _REACH}
     return known
 
 
@@ -460,12 +471,6 @@ def _whole_tiles(gray, known, floor):
             usual = np.mean([(i + step[0], j + step[1]) in known for i, j in known])
             if tested[axis] >= 8 and share[axis] > max(.3, .6*usual):
                 # Seams between the lattice lines: the real tile is smaller.
-                steps = [math.dist(known[i + step[0], j + step[1]], p) for (i, j), p in known.items()
-                         if (i + step[0], j + step[1]) in known]
-                # Strong compression draws 8 pixel blocks, a perfect lattice at a false scale.
-                # A floor with tiles that small cannot be measured either.
-                if steps and np.median(steps) < 2 * 9:
-                    return {}
                 known = {((2*i, j) if axis == 0 else (i, 2*j)): p for (i, j), p in known.items()}
                 changed = True
         if not changed:
@@ -544,21 +549,13 @@ def _around(gray, matrix, floor):
 
 
 def _codec_blocks(known):
-    """True when the crossings are the corners of 8 or 16 pixel compression blocks.
+    """True when the crossings are the corners of compression blocks instead of tiles.
 
-    Such a lattice is perfect but has a false scale. Its steps are upright and equal
-    everywhere, while perspective changes the steps across a floor.
+    Strong compression draws blocks of 8 or 16 pixels, a perfect lattice at a false scale.
+    One in 16 crossings of a floor lies within a pixel of a block corner by chance.
     """
-    sides = []
-    for di, dj in ((1, 0), (0, 1)):
-        steps = [np.subtract(known[i + di, j + dj], p) for (i, j), p in known.items() if (i + di, j + dj) in known]
-        if len(steps) < 6:
-            return False
-        low, step, high = np.percentile(steps, (10, 50, 90), axis=0)
-        if np.abs(step).min() > .5 or (high - low).max() > 1:
-            return False
-        sides.append(np.abs(step).max())
-    return min(sides) <= 17
+    offset = (np.float64(list(known.values())) + 4) % 8 - 4
+    return len(known) > 0 and (np.abs(offset).max(axis=1) < 1).mean() > .3
 
 
 def _lattice(gray, quad, floor):
@@ -583,6 +580,8 @@ def _lattice(gray, quad, floor):
     known = _prune(_grow(gray, known, floor))
     if len(known) < 12:
         return known
+    if _codec_blocks(known):
+        return None
     known = _whole_tiles(gray, known, floor)
     return None if _codec_blocks(known) else known
 
@@ -684,7 +683,7 @@ def _winner(results):
     if not results:
         return None
     best = max(results, key=len)
-    if len(best) < 16:
+    if len(best) < _ENOUGH:
         return None
     for other in results:
         if other is not best and len(other) > .6 * len(best) and not _same(best, other):
@@ -747,7 +746,7 @@ def detect_grid(frame, attempts=40, *, dotted=False, cancel=None):
     if best is None:
         return None
     known = _consistent(best, gray.shape[::-1])
-    if len(known) < 16:
+    if len(known) < _ENOUGH:
         return None
     corners = _rectangle(known)
     if corners is None:
