@@ -6,6 +6,7 @@ import {
   hasRecentFrame,
   identifyingCount,
   policies,
+  startLine,
   type LiveCar,
   type Status,
 } from "./cameraState";
@@ -62,6 +63,7 @@ export default function TimingBoard({
 }) {
   const health = status.timing_health;
   const exits = health?.exits ?? [];
+  const line = startLine(status);
   const cars = status.cars.map((car, i) => ({
     car,
     color: colors[i % colors.length],
@@ -81,6 +83,7 @@ export default function TimingBoard({
           </b>
         </div>
       </div>
+      {line && <p role="status">{line}</p>}
       {stale || !hasRecentFrame(status) ? (
         <p className="liveWarn">Live times unavailable</p>
       ) : (

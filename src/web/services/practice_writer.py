@@ -15,6 +15,15 @@ from . import practice_archive
 from .activity_catalogue import CatalogueUnavailable
 
 
+def save_laps(db, laps):
+    """Add (stint, number, at, duration) rows of one Stint. The stored summary follows every crossing."""
+    db.executemany('INSERT INTO passages VALUES(?,?,?,?)', laps)
+    stint = laps[0][0]
+    durations = [row[0] for row in db.execute(
+        'SELECT duration FROM passages WHERE stint=? ORDER BY number', (stint,))]
+    db.execute('UPDATE stints SET summary=? WHERE id=?', (json.dumps(car_summary(durations)), stint))
+
+
 @dataclass(frozen=True, slots=True)
 class Measurements:
     samples: tuple
@@ -41,12 +50,7 @@ class Measurements:
                            ((at, camera, PHOTO_DESCRIPTOR_VERSION, stint, at)
                             for stint, _, at, camera in accepted if at is not None))
         if self.lap:
-            # (stint, number, at, duration). The stored summary follows every crossing.
-            db.execute('INSERT INTO passages VALUES(?,?,?,?)', self.lap)
-            stint = self.lap[0]
-            durations = [row[0] for row in db.execute(
-                'SELECT duration FROM passages WHERE stint=? ORDER BY number', (stint,))]
-            db.execute('UPDATE stints SET summary=? WHERE id=?', (json.dumps(car_summary(durations)), stint))
+            save_laps(db, [self.lap])
         db.executemany('UPDATE stints SET reason=? WHERE id=? AND reason IS NULL',
                        [(self.reason, key) for key in self.leaving])
         return bool(rejected)

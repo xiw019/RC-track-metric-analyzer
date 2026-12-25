@@ -121,7 +121,8 @@ class Clock:
     """Time passages of one car through a finite line."""
 
     def __init__(self, finish, policy: Policy):
-        self.line = FinishLine(*finish)
+        # Without a line the clock times nothing.
+        self.line = FinishLine(*finish) if finish else None
         self.policy = policy
         self.previous = None
         self.prior_side = 0.
@@ -141,6 +142,8 @@ class Clock:
 
     def observe(self, at, point, *, restart=False, tag=None) -> Passage | None:
         """Add one measured position. restart tells that it does not continue the previous one."""
+        if self.line is None:
+            return None
         policy = self.policy
         current = self.line.coordinates(point)
         previous, self.previous = self.previous, (at, point, current, tag) if current else None
@@ -263,9 +266,10 @@ STRAIGHT = math.radians(12)   # Largest bend between the two half windows of a s
 WINDOW = .1                   # Half window, as a share of the diagonal of the path's bounding box.
 SPACING = 1 / 256             # Distance between resampled points, as the same share.
 MARGIN = 1.5                  # Car sizes added beyond the outermost pass on each side.
+CONTINUOUS = .25              # s. A longer step between two positions starts a new run of the path.
 
 
-def default_finish(path, car, *, gap):
+def default_finish(path, car, *, gap, margin=MARGIN):
     """Choose a finish line for a driver who placed none: across the entry of the longest straight.
 
     path lists (time, (x, y)) of the measured positions of one car in driving order,
@@ -284,12 +288,13 @@ def default_finish(path, car, *, gap):
 
     The line passes through the entry at a right angle to the chord over the next
     0.1 D. On each side it
-    reaches 1.5 car sizes beyond the outermost pass of this car through that part of
+    reaches margin car sizes beyond the outermost pass of this car through that part of
     the track in the same direction, and never more than halfway to any other pass,
     so a neighbouring lane cannot cross it.
 
-    Return dict(line=[a, b], at=time of the entry) or None when the path moves less
-    than six car sizes or has no continuous run of 0.2 D.
+    Return dict(line=[a, b], at=time of the entry, whole=the path holds the start of that
+    straight) or None when the path moves less than six car sizes or has no continuous
+    run of 0.2 D.
     """
     runs, run = [], []
     for at, point in path:
@@ -328,10 +333,10 @@ def default_finish(path, car, *, gap):
                 step = min(half, (end - first - 1) // 2)
                 entry = first + step
                 heading = leave[entry] if step else arrive[entry] + leave[entry]
-                best = rank, xy[entry + half], heading, float(at[entry + half])
+                best = rank, xy[entry + half], heading, float(at[entry + half]), bool(first > 0)
     if best is None:
         return None
-    _, entry, heading, at = best
+    _, entry, heading, at, whole = best
     heading = heading / np.hypot(*heading)
     normal = np.array([-heading[1], heading[0]])
     # Where every step of the path meets the endless line through the entry.
@@ -353,8 +358,31 @@ def default_finish(path, car, *, gap):
                 others = np.r_[others, value]
                 break
             outer = value
-        limit = outer + MARGIN * car
+        limit = outer + margin * car
         if len(others):
             limit = min(limit, (outer + float(others.min())) / 2)
         reach.append(side * limit)
-    return dict(line=[(entry + reach[0] * normal).tolist(), (entry + reach[1] * normal).tolist()], at=at)
+    return dict(line=[(entry + reach[0] * normal).tolist(), (entry + reach[1] * normal).tolist()], at=at, whole=whole)
+
+
+def measured_finish(rows, *, gap, margin=MARGIN):
+    """default_finish for one car that a camera measured.
+
+    rows lists (time, camera point, longer side of the box in pixels or None, floor
+    point in metres or None) in driving order. The line is chosen on the floor when the rows
+    have floor points and in the picture otherwise.
+    """
+    sizes = [row[2] for row in rows if row[2]]
+    if len(rows) < 2 or not sizes:
+        return None
+    world = rows[0][3] is not None
+    size = float(np.median(sizes))
+    if world:
+        # Metres per pixel along the path turn the size of the box into metres.
+        steps = [(math.dist(a[3], b[3]), math.dist(a[1], b[1])) for a, b in zip(rows, rows[1:])]
+        scale = [metres / pixels for metres, pixels in steps if pixels > 1]
+        if not scale:
+            return None
+        size *= float(np.median(scale))
+    return default_finish([(row[0], row[3] if world else row[1]) for row in rows], size, gap=gap,
+                          margin=margin)

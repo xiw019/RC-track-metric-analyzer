@@ -17,7 +17,9 @@ class Continuous:
         self.store = store
         self.camera = camera
         self.clips = Clips(store, policy)
-        self.marks = None
+        self.marks = None       # (area, finish), where finish is None until a line exists
+        self.default = False    # the system chose the finish
+        self._drawn = None
         self.selected_only = False
         self.engine = None
         self.detector = None
@@ -36,17 +38,30 @@ class Continuous:
     def identifying(self) -> int:
         return self.timing[1]
 
-    def arm(self, area, finish, projection=None):
-        if self.marks or len(finish) != 2 or len(area) < 3:
-            raise ValueError('Confirm the track area and finish line before starting.')
+    def arm(self, area, finish, projection=None, *, default=False):
+        """Start timing. Without a finish the engine chooses one once a car closed a circuit."""
         polygon = np.float32(area)
-        if (cv2.contourArea(polygon) < 1
-                or all(cv2.pointPolygonTest(polygon, tuple(point), False) < 0
-                       for point in np.linspace(*finish, num=21))):
+        if (self.marks or len(area) < 3 or cv2.contourArea(polygon) < 1
+                or finish and not self._crosses(polygon, finish)):
             raise ValueError('Confirm the track area and finish line before starting.')
         self.store.projection = projection
         self.selected_only = self.store.scope == 'selected'
-        self.marks = (area, finish)
+        self.default, self._drawn = default, None
+        self.marks = (area, finish or None)
+
+    @staticmethod
+    def _crosses(polygon, finish):
+        return len(finish) == 2 and any(cv2.pointPolygonTest(polygon, tuple(point), False) >= 0
+                                        for point in np.linspace(*finish, num=21))
+
+    def draw(self, finish):
+        """The driver's line replaces a default on the next frame. Only the receiver thread writes timing."""
+        area, current = self.marks
+        if current and not self.default:
+            raise ValueError('End automatic timing before changing the track.')
+        if not self._crosses(np.float32(area), finish):
+            raise ValueError('Confirm the track area and finish line before starting.')
+        self._drawn = finish
 
     def frame(self, at, image, jpeg, *, obscured=False):
         if not self.marks or self.failed:
@@ -67,8 +82,15 @@ class Continuous:
             self.engine = Practice(self.store, self.marks[1], selected_only=self.selected_only,
                                    on_depart=self._departed)
         self.last = at
+        drawn, self._drawn = self._drawn, None
+        if drawn:
+            self.engine.place(drawn)
         observations = self.detector.detect(image)
         board = self.engine.step(at, observations)
+        if self.engine.finish is not self.marks[1]:
+            # A later engine of this Run keeps the line.
+            self.marks = (self.marks[0], self.engine.finish)
+            self.default = self.engine.default
         # The status reader must never pair two different frames.
         self.timing = (board, self.engine.identifying)
         if self.clips.policy != 'data':

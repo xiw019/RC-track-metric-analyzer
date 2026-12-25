@@ -1123,7 +1123,7 @@ try {
   await home.getByText("Click around the outside of the track, then choose Save area.", { exact: true }).waitFor();
   await button("Track area").click();
   await expectMovingPreview();
-  async function markOval() {
+  async function markOval(line = true) {
     await button("Track area").click();
     const area = await overlay.boundingBox();
     for (const [x, y] of [
@@ -1137,7 +1137,9 @@ try {
       });
     }
     await button("Save area").click();
-    assert.equal(await button("Find cars").count(), 0);
+    // A line is optional. Drawing one still starts timing.
+    await button("Find cars").waitFor();
+    if (!line) return button("Find cars").click();
     await button("Finish line").click();
     for (const height of [0.05, 0.32]) {
       await overlay.click({
@@ -1214,8 +1216,10 @@ try {
   assert.equal(await button("I understand, continue").count(), 0);
   await button("Open camera").click();
   await expectMovingPreview();
-  await markOval();
+  await markOval(false);
   await home.locator(".runSummary tbody tr").first().waitFor();
+  await home.getByText("Start line chosen automatically.", { exact: true }).waitFor();
+  assert.ok(await button("Finish line").isEnabled());
   const all = await read("live");
   assert.equal(all.scope, "all");
   assert.equal(all.run_name, "Afternoon");
