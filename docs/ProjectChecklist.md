@@ -1,5 +1,25 @@
 # Activity workspace delivery checklist
 
+## System rebuild from 94622bc
+
+Branch `refactor/unified-architecture`. Baseline 47,410 production lines (Python 18,316, TS 8,400, TSX 19,443, JS 1,251) with CSS 9,977 counted separately. Eight roles reviewed the same fixed candidate read-only. See the [decisions](Architecture.md#system-rebuild-from-94622bc) and [evidence](ReviewVerification.md#system-rebuild-from-94622bc). Experimental data, legacy formats and internal APIs may be dropped without migration. Each replacement deletes the old path in the same stage.
+
+Clone, dead code, dead CSS and unused dependency scans came back nearly empty. The remaining size is parallel features. The register is ordered by removed complexity against risk.
+
+* [ ] R53 Core. Safe retirements. Collapse the recorded read model into the CSV export, delete the implicit automatic Run, the unused report route, duplicate finish mark files, compatibility fallbacks and dead symbols.
+* [ ] R54 Client. One `useResource` read hook, a module store for Events and Tracks, one route reducer in Studio and one write path for Session forms. Remove test-only exports and dead locale keys.
+* [ ] R55 Product, Client and QA. One analysis surface for a recorded Run. Move gap repair, rename and export out of the legacy review, then delete the review reached through All tools. Owner decision pending on Braking, Consistency, map PNG and the offline HTML export.
+* [ ] R56 Architecture, Core and Client. Immutable analysis generations with a `lap` table written by Live crossings and by recorded publication. Retire `track_publication`, `measurement_index`, alias files, digest versions and the report cache. Setup moves into SQLite with an integer revision.
+* [ ] R57 Core and Client. One Run result and trace contract for Live and recordings. Delete the `RunSource` union, both row adapters and the duplicate lap shapes.
+* [ ] R58 Core and Client. One observation and assignment log with one undo rule. Merge the Live Stint editor and the recording assignment form into one vehicle module outside `live/`.
+* [ ] R59 Core. One timing clock for `Gate`, `LapDetector` and `LapClock`. Requires lap parity on both designated recordings, which are unavailable on the current Mac.
+* [ ] R60 Core and Client. Owner decision pending. Retire the manual Live provisional tracker and accounts mode.
+* [ ] R61 Client. Shared point canvas for the calibration, layout and camera editors. Product cut on parallel calibration methods stays open.
+* [ ] R62 Core. Schema tidy. Merge source tables, trash columns, WAL, drop owner headers and fold `tracks.sqlite3` into the catalogue.
+* [ ] R63 QA, Quality and Performance. Verify each stage with focused checks, rerun the guard rails after large rewrites and record size and state counts.
+
+Rejected after research. No query, store, chart, routing or code generation dependency. Each deletes less than the in-house consolidation. Localization stays a source-string dictionary. Tracker and ReID code stays unchanged while that work is paused.
+
 ## Workspace and import cleanup from 488ce18
 
 * [x] R48 Client. Remove redundant editor decisions and state while preserving draft behavior.

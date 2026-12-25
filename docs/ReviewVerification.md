@@ -1,5 +1,13 @@
 # Timing and identity verification
 
+## System rebuild from 94622bc
+
+Baseline at 94622bc by the git archive count is 47,410 production lines. Python 18,316, TS 8,400, TSX 19,443 and JS 1,251. CSS is 9,977. Tests are 17,980 Python and 11,442 client lines. The review ran on a Mac with a fresh Python 3.11 and Node 22 environment. No recordings, weights, camera or Windows packaging were available there.
+
+**Review evidence.** Exact six-line clones are zero in Python and in TS, TSX and JS. Three Python symbols and four test-only client exports are unused. No unreferenced CSS class or unused dependency was found. About 56 of 1,386 locale keys have no source string. Hook counts are 217 `useState`, 60 `useEffect`, 27 `useLayoutEffect` and 59 `useRef`. All 100 routes except the saved report read have a client caller. Synthetic reports for six cars reach 30 MB at 18,000 frames and 90 MB at 54,000 frames, above the 32 MB cache limit. These timings are from an M4 Pro and are not comparable with earlier Windows numbers.
+
+**Estimated reach.** The quality review estimates 44,420 with the single analysis surface, the manual Live retirement and cleanup, 42,320 with storage and calibration consolidation and 39,670 only with tracker deletion, which stays out of scope. Estimates are unmeasured until each stage lands.
+
 ## Workspace and import cleanup from 488ce18
 
 At 4d3ec94, the 34 production files changed by 316 insertions and 451 deletions. Using the same git archive count, the total fell from 47,545 to 47,410. Python fell from 18,330 to 18,316, TypeScript from 8,444 to 8,400 and TSX from 19,520 to 19,443. JavaScript stayed at 1,251 and CSS at 9,980. Tests gained 85 lines.

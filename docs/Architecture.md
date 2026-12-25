@@ -4,6 +4,23 @@
 
 Start with one Thursday practice at A Track. The driver takes three outings, moves a camera and wants to revisit the first outing. The visit owns three Runs. A recording supplies observations, a published map identifies a layout, and each Run owns its latest results. Each has its own identity and lifetime.
 
+## System rebuild from 94622bc
+
+The review found one root cause on each side. On the server, recorded evidence lives in mutable files beside the database. That produces inode and digest versions, a staging directory, receipts, repeated verification, three locks and a pending publication state. On the client, a recorded Run has three analysis implementations over one result and Live has a fourth. The target keeps one owner for each fact.
+
+| Concept | Target owner | Retires |
+| --- | --- | --- |
+| Analysis | One row per tracking publication or Live capture. Recorded samples are written once to an immutable file named by that row. | In-place `tracks.json`, `previous.json`, the pending directory, file stamps and receipts that bind a generation to a Run. |
+| Lap | One `lap` table. Live writes on a crossing. The analyser writes at publication or when setup changes. | Laps derived on read, the checksum index, the report cache and the ready, pending and review states. |
+| Setup | One row per source with an integer revision. | Four JSON files hashed into a version and the owner headers that echo it. |
+| Observation | A recorded track and a Live Stint share one record that references a vehicle ID. | Session numbers used as keys, alias files and the rename route. |
+| Assignment | One log, one undo rule and one overlap check in seconds on the analysis clock. | Parallel Stint and recording logs and their two editors. |
+| Run result | One row shape and one trace read for both clocks. | The `RunSource` union, two row adapters and eight lap shapes on the client. |
+| Analysis surface | The desk for full telemetry and the workbench for timing-only Runs. Setup keeps a frame canvas. | The legacy review, its charts, tabs and instruments. |
+| Client reads | One `useResource` hook and module stores for shared saved facts. One route reducer in Studio. | Six hand-rolled loaders, the threaded library cache and parallel navigation owners. |
+
+Live and recorded input then differ in who writes analysis, observation and lap rows, in the clock and in the capture lifecycle. Keep positions at frame rate in a side table and keep the writer queue. Keep the tracker stack, calibration mathematics and the camera lifecycle. Follow the [delivery register](ProjectChecklist.md#system-rebuild-from-94622bc).
+
 ## Vehicle assignment and analysis reports
 
 * Live, saved timing and recording review share VehiclePicker, useAssignmentSelection and useVehicleDirectory. The directory owns reads, aborts, retries, errors and guarded writes. Selection pins the revisions seen at selection time. A refresh supplies current labels without silently accepting a peer edit. Live applies changes to stints. RecordingAssignments validates the Session, Run, source and tracking generation before applying changes to tracks. Their undo scopes remain separate.
