@@ -18,6 +18,7 @@ from .track_observation import recording_floor
 def changed():
     return HTTPException(409, 'The camera or map changed. Check the match again.')
 
+
 def _stamp(db, session, source):
     if not db:
         return (0, 0, 0, 0)
@@ -77,7 +78,7 @@ class TrackRecognition:
             return False
 
     def _references(self):
-        with self.library._open(self.owner) as db:
+        with self.catalogue.transaction() as db:
             self.stamp = _stamp(db, self.session, self.source)
             if not db:
                 return
@@ -135,7 +136,7 @@ class TrackRecognition:
     def remember(self, query, *, token=None):
         if not query.get('features') and not query['outer']:
             raise HTTPException(422, 'No distinctive track features found.')
-        with self.library._open(self.owner, write=True) as db:
+        with self.catalogue.transaction(write=True) as db:
             if token is not None:
                 self._check(db, token)
                 if self.outdated:
@@ -161,11 +162,11 @@ class TrackRecognition:
                       pose=asdict(pose), support=match.support, conflicts=match.conflicts)
         if key == self.session and not self._reference_valid(self.references[key]):
             raise changed()
-        with self.library._open(self.owner, write=True) as db:
+        with self.catalogue.transaction(write=True) as db:
             self._check(db, token)
             entry = secrets.token_hex(12)
-            db.execute('INSERT INTO match_decisions (id,session,source,body) VALUES (?,?,?,?)',
-                       (entry, self.session, self.source, json.dumps(record)))
+            db.execute('INSERT INTO match_decisions (session,source,body) VALUES (?,?,?)',
+                       (self.session, self.source, json.dumps(record)))
             if accepted and self.asset and key != self.session:
                 reg = Registration(entry, self.session, key, self.source, self.asset.asset_id,
                                    self.asset.interval, self.asset.source_key, self.bird['planeKey'],

@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.web.routes.track_library import register_track_library
+from src.web.services.activity_catalogue import CatalogueUnavailable
 from src.web.services.recording_store import RecordingStore
 from run_fixture import save_setup, stub_link
 from src.web.services.track_library import TrackLibrary
@@ -154,8 +155,9 @@ class TrackLibraryTests(unittest.TestCase):
         self.assertEqual(self.client.get(LIBRARY).json()[0]['layouts'][0]['revisions'], [])
 
     def test_failed_publication_rolls_back_and_concurrent_writers_get_distinct_numbers(self):
-        with patch.object(TrackLibrary, '_tracks', side_effect=sqlite3.OperationalError('full')):
-            self.assertEqual(self.client.post(self.revisions, json=dict(outer=OUTER)).status_code, 500)
+        with patch.object(TrackLibrary, '_tracks', side_effect=sqlite3.OperationalError('full')), \
+                self.assertRaises(CatalogueUnavailable):
+            self.client.post(self.revisions, json=dict(outer=OUTER))
         with ThreadPoolExecutor(2) as pool:
             writes = [pool.submit(self.post, self.revisions, dict(outer=OUTER)) for _ in range(2)]
             for write in writes:

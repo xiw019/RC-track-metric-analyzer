@@ -535,14 +535,13 @@ A restore consumes the entry once. Restoring a Session advances its version. Res
 
 ```text
 users/{owner}/
-    run-library-v6.sqlite3     events, activities, runs, run_sources, recording_views, setup, analysis, analysis_track, lap, activity_trash, timing and identities
-    tracks.sqlite3          tracks, layouts, revisions
+    run-library-v6.sqlite3     events, activities, runs, run_sources, recording_views, setup, analysis, analysis_track, lap, activity_trash, tracks, layouts, revisions, registrations, timing and identities
     videos/                 original media
     studio/{link_id}/       tracks-{analysis}.json, report-motion.npz, alignment.npz, bird-*.jpg, preview.mp4
     sessions/{id}.zip       historical archives only
 ```
 
-**Write boundaries.** SQLite serializes writers in each catalogue. The Session version protects edits to the ordered Runs and their sources. The track service reserves its writer before allocating the next revision number. The application checks the owner's published revision when saving an activity. Separate databases and files have no shared transaction. Preserve the entire library when backing up or restoring.
+**Write boundaries.** SQLite serializes writers of the one library. The Session version protects edits to the ordered Runs and their sources. The track service reserves its writer before allocating the next revision number. The application checks the owner's published revision when saving an activity. The database and the files have no shared transaction. Preserve the entire library when backing up or restoring.
 
 **Worker lifetime.** Detection and tracking use one worker per application. Job history is temporary and scoped to the owner. A cancellation request signals the worker. The worker checks cancellation before publication under the recording lock. Never reacquire that regular lock inside a recording guard or wait for worker shutdown while holding it. The projection lock protects a different operation. See [queue guarantees](TrackingQueue.md).
 

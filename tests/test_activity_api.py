@@ -18,8 +18,9 @@ from fastapi.testclient import TestClient
 from run_fixture import LOCAL, act_as, publish_tracks, save_setup
 
 from src.web.api import create_api
-from src.web.services.activity_catalogue import ActivityCatalogue
+from src.web.services.activity_catalogue import ActivityCatalogue, CatalogueUnavailable
 from src.web.services.recording_store import RecordingStore
+from src.web.services.track_library import TrackLibrary
 
 DRAFT = dict(name='Thursday', date='2026-12-17', track_name='A Track')
 
@@ -199,7 +200,7 @@ class ActivityApiTests(unittest.TestCase):
         with ThreadPoolExecutor(2) as pool:
             writes = [pool.submit(self.client.post, url, json=data) for _ in range(2)]
             self.assertEqual(sorted(f.result(timeout=10).status_code for f in writes), [201, 409])
-        with sqlite3.connect(self.home / 'tracks.sqlite3') as db:
+        with sqlite3.connect(ActivityCatalogue(self.home).path) as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM registrations').fetchone()[0], 2)
         db.close()
         self.assertTrue(self.client.put(activity, json=dict(DRAFT, version=session['version'])).is_success)
@@ -267,27 +268,14 @@ class ActivityApiTests(unittest.TestCase):
         self.login('alice')
         self.assertEqual(versions(), (renamed, published))
 
-    def test_busy_track_library_omits_only_its_version(self):
-        self.post('/api/track-library', name='Club')
-        with closing(sqlite3.connect(self.home / 'tracks.sqlite3')) as db:
-            db.execute('BEGIN EXCLUSIVE')
-            response = self.client.get('/api/activities', headers={'X-Check-Libraries': '1'})
-        self.assertEqual(response.status_code, 200)
-        self.assertIn('X-Events-Version', response.headers)
-        self.assertNotIn('X-Tracks-Version', response.headers)
-
-    def test_damaged_track_library_does_not_block_activity_version_check(self):
+    def test_failed_version_check_never_hides_the_activities(self):
         activity = self.setup_runs(1)
-        path = self.home / 'tracks.sqlite3'
-        path.write_bytes(b'damaged')
-        response = self.client.get('/api/activities', headers={'X-Check-Libraries': '1'})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), [activity])
-        version = self.client.get('/api/events').headers['X-Events-Version']
-        self.assertEqual(response.headers['X-Events-Version'], version)
-        self.assertNotIn('X-Tracks-Version', response.headers)
-        self.assertEqual(self.client.get('/api/track-library').status_code, 500)
-        self.assertEqual(path.read_bytes(), b'damaged')
+        for error in (CatalogueUnavailable('busy'), ValueError('damaged')):
+            with patch.object(TrackLibrary, 'tracks_version', side_effect=error):
+                response = self.client.get('/api/activities', headers={'X-Check-Libraries': '1'})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), [activity])
+            self.assertNotIn('X-Tracks-Version', response.headers)
 
     def test_event_membership_order_rename_and_reopen(self):
         event = self.post('/api/events', name='Club')

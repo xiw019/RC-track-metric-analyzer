@@ -6,7 +6,6 @@ import hashlib
 import json
 import secrets
 import sqlite3
-from contextlib import closing, contextmanager
 from dataclasses import dataclass
 
 from fastapi import HTTPException
@@ -15,39 +14,10 @@ from pydantic import TypeAdapter, ValidationError
 from ...core.drivable import DriveMask, islands_overlap
 from ...domain.registration import Registration
 from ...domain.track_library import DigitalTrack, TrackLayout, TrackRevision
+from .activity_catalogue import ActivityCatalogue
 from .recording_store import RecordingStore
 from .track_observation import recording_floor
 
-
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS tracks (
-    id TEXT PRIMARY KEY, name TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS layouts (
-    id TEXT PRIMARY KEY, name TEXT NOT NULL, track TEXT NOT NULL REFERENCES tracks
-);
-CREATE TABLE IF NOT EXISTS revisions (
-    id TEXT PRIMARY KEY, layout TEXT NOT NULL REFERENCES layouts,
-    number INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE (layout, number)
-);
-CREATE TABLE IF NOT EXISTS registrations (
-    id TEXT PRIMARY KEY, revision TEXT NOT NULL REFERENCES revisions,
-    video TEXT NOT NULL, body TEXT NOT NULL, saved TEXT DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS floor_references (
-    id TEXT PRIMARY KEY, body TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS live_finishes (
-    scope TEXT NOT NULL, device TEXT NOT NULL, body TEXT NOT NULL,
-    PRIMARY KEY (scope, device)
-);
-CREATE TABLE IF NOT EXISTS match_decisions (
-    id TEXT PRIMARY KEY, session TEXT, source TEXT, body TEXT NOT NULL,
-    saved TEXT DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX IF NOT EXISTS match_history ON match_decisions (session, source);
-CREATE INDEX IF NOT EXISTS registration_history ON registrations (revision, video);
-"""
 _revision = TypeAdapter(TrackRevision)
 _registration = TypeAdapter(Registration)
 
@@ -74,26 +44,8 @@ class TrackLibrary:
     def __init__(self, store: RecordingStore):
         self.store = store
 
-    @contextmanager
-    def _open(self, owner: str, *, write=False, timeout=5):
-        path = self.store.data_root / 'users' / owner / 'tracks.sqlite3'
-        try:
-            if path.is_symlink():
-                raise HTTPException(409, 'Invalid track catalogue location.')
-            if not write and not path.exists():
-                yield None
-                return
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with closing(sqlite3.connect(path, timeout=timeout)) as db, db:
-                db.execute('PRAGMA foreign_keys = ON')
-                if write:
-                    # Reserve the writer before assigning the next layout revision.
-                    db.executescript('BEGIN IMMEDIATE;\n' + _SCHEMA)
-                else:
-                    db.execute('BEGIN')
-                yield db
-        except (sqlite3.Error, OSError, ValidationError) as exc:
-            raise HTTPException(500, 'Could not read or save the track library.') from exc
+    def transaction(self, owner: str, **options):
+        return ActivityCatalogue(self.store.data_root / 'users' / owner).transaction(**options)
 
     @staticmethod
     def _tracks(db: sqlite3.Connection, key: str | None = None) -> list[DigitalTrack]:
@@ -127,21 +79,21 @@ class TrackLibrary:
                 'SELECT id, layout, number, body FROM revisions ORDER BY rowid',
             ):
                 for row in db.execute(query):
-                    digest.update(json.dumps(row, ensure_ascii=False).encode())
+                    digest.update(json.dumps(tuple(row), ensure_ascii=False).encode())
         return digest.hexdigest()
 
     def versioned_tracks(self, owner: str) -> tuple[list[DigitalTrack], str]:
         # Both values must describe the same SQLite snapshot.
-        with self._open(owner) as db:
+        with self.transaction(owner) as db:
             items = self._tracks(db) if db else []
             return items, self._version(owner, db)
 
     def tracks_version(self, owner: str) -> str:
-        with self._open(owner, timeout=0) as db:
+        with self.transaction(owner, timeout=0) as db:
             return self._version(owner, db)
 
     def live_finish(self, owner: str, scope: str, device: str) -> dict | None:
-        with self._open(owner) as db:
+        with self.transaction(owner) as db:
             if not db:
                 return None
             row = db.execute('SELECT body FROM live_finishes WHERE scope=? AND device=?',
@@ -149,12 +101,12 @@ class TrackLibrary:
             return json.loads(row[0]) if row else None
 
     def save_live_finish(self, owner: str, scope: str, device: str, marks: dict):
-        with self._open(owner, write=True) as db:
+        with self.transaction(owner, write=True) as db:
             db.execute('INSERT OR REPLACE INTO live_finishes VALUES (?, ?, ?)',
                        (scope, device, json.dumps(marks, allow_nan=False)))
 
     def revision(self, owner: str, revision_id: str) -> TrackRevision | None:
-        with self._open(owner) as db:
+        with self.transaction(owner) as db:
             if db is None:
                 return None
             row = db.execute('SELECT body FROM revisions WHERE id = ?', (revision_id,)).fetchone()
@@ -171,11 +123,11 @@ class TrackLibrary:
         return _registration.validate_json(row[0]) if row else None
 
     def latest(self, owner: str, revision_id: str, video_id: str) -> Registration | None:
-        with self._open(owner) as db:
+        with self.transaction(owner) as db:
             return self._latest(db, revision_id, video_id)
 
     def append_registration(self, owner: str, record: Registration, previous_id: str | None):
-        with self._open(owner, write=True) as db:
+        with self.transaction(owner, write=True) as db:
             latest = self._latest(db, record.revision_id, record.video_id)
             if (latest.id if latest else None) != previous_id:
                 raise HTTPException(409, 'This alignment changed. Open the view again.')
@@ -184,12 +136,12 @@ class TrackLibrary:
 
     def create(self, owner: str, name: str) -> DigitalTrack:
         track = DigitalTrack(secrets.token_hex(12), name)
-        with self._open(owner, write=True) as db:
+        with self.transaction(owner, write=True) as db:
             db.execute('INSERT INTO tracks VALUES (?, ?)', (track.id, name))
         return track
 
     def add_layout(self, owner: str, track_id: str, name: str) -> DigitalTrack:
-        with self._open(owner, write=True) as db:
+        with self.transaction(owner, write=True) as db:
             if not db.execute('SELECT 1 FROM tracks WHERE id = ?', (track_id,)).fetchone():
                 raise HTTPException(404, 'Track not found.')
             db.execute('INSERT INTO layouts VALUES (?, ?, ?)', (secrets.token_hex(12), name, track_id))
@@ -243,7 +195,7 @@ class TrackLibrary:
         if not mask.outer:
             raise HTTPException(422, 'A published layout needs an outline.')
         check_islands(mask)
-        with self._open(owner, write=True) as db:
+        with self.transaction(owner, write=True) as db:
             if base_revision_id and not db.execute(
                 'SELECT 1 FROM revisions WHERE id = ? AND layout = ?', (base_revision_id, layout_id)
             ).fetchone():

@@ -141,11 +141,8 @@ def register_activities(app: FastAPI, user, store: RecordingStore, queue: Tracki
             # The hints are optional. A busy or broken library must never hide Runs.
             try:
                 response.headers['X-Events-Version'] = events_version(ws.owner, ws.catalogue.events(timeout=0))
-            except (CatalogueUnavailable, TypeError, ValueError):
-                pass
-            try:
                 response.headers['X-Tracks-Version'] = tracks.tracks_version(ws.owner)
-            except (HTTPException, TypeError, ValueError):
+            except (CatalogueUnavailable, TypeError, ValueError):
                 pass
         return items
 

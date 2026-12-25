@@ -71,12 +71,34 @@ def install(db):
         session TEXT NOT NULL, run TEXT NOT NULL, source TEXT NOT NULL,
         revision TEXT NOT NULL, generation INTEGER NOT NULL, PRIMARY KEY(session, run),
         FOREIGN KEY(session, run) REFERENCES runs(session, id))''')
+    _tracks(db)
     _vehicles(db)
     _journal(db)
     # tracks is the published generation the job started from.
     db.execute("""CREATE TABLE tracking_receipts (
         id TEXT PRIMARY KEY, source TEXT NOT NULL, binding TEXT NOT NULL,
         tracks TEXT NOT NULL, snapshot TEXT NOT NULL)""")
+
+
+def _tracks(db):
+    db.execute('CREATE TABLE tracks (id TEXT PRIMARY KEY, name TEXT NOT NULL)')
+    db.execute('''CREATE TABLE layouts (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, track TEXT NOT NULL REFERENCES tracks(id))''')
+    db.execute('''CREATE TABLE revisions (
+        id TEXT PRIMARY KEY, layout TEXT NOT NULL REFERENCES layouts(id),
+        number INTEGER NOT NULL, body TEXT NOT NULL, UNIQUE(layout, number))''')
+    # The newest row of a revision and video is its current alignment.
+    db.execute('''CREATE TABLE registrations (
+        id TEXT PRIMARY KEY, revision TEXT NOT NULL REFERENCES revisions(id),
+        video TEXT NOT NULL, body TEXT NOT NULL)''')
+    db.execute('CREATE INDEX registration_history ON registrations(revision, video)')
+    # Recognition features of a published revision, or of a Session without a map.
+    db.execute('CREATE TABLE floor_references (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
+    db.execute('''CREATE TABLE match_decisions (
+        id INTEGER PRIMARY KEY, session TEXT NOT NULL, source TEXT NOT NULL, body TEXT NOT NULL)''')
+    db.execute('CREATE INDEX match_history ON match_decisions(session, source)')
+    db.execute('''CREATE TABLE live_finishes (
+        scope TEXT NOT NULL, device TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(scope, device))''')
 
 
 def _vehicles(db):

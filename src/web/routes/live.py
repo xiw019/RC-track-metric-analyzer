@@ -191,7 +191,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         if marks and session.finish_scope:
             try:
                 tracks.save_live_finish(username, session.finish_scope, session.device.id, marks)
-            except (HTTPException, ValueError):
+            except (CatalogueUnavailable, ValueError):
                 log.warning('Could not save the confirmed finish for future Runs', exc_info=True)
 
     def devices():
@@ -228,7 +228,7 @@ def register_live(app: FastAPI, user, store: RecordingStore, queue: TrackingJobs
         finish_scope = f'revision:{revision}' if revision else f'session:{activity.id}'
         try:
             return finish_scope, tracks.live_finish(username, finish_scope, device.id) or {}
-        except (HTTPException, ValueError):
+        except (CatalogueUnavailable, ValueError):
             log.warning('Could not load a saved finish', exc_info=True)
             return finish_scope, {}
 
