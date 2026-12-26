@@ -1,6 +1,6 @@
 # RC Track Studio architecture
 
-**Desktop baseline 0.5.0** · [Workspace walkthrough](ActivityWorkspace.md) · [Project checklist](ProjectChecklist.md) · [Engineering handoff](../HANDOFF.md)
+**Desktop baseline 0.6.0** · [Workspace walkthrough](ActivityWorkspace.md) · [Project checklist](ProjectChecklist.md) · [Engineering handoff](../HANDOFF.md)
 
 Start with one Thursday practice at A Track. The driver takes three outings, moves a camera and wants to revisit the first outing. The visit owns three Runs. A recording supplies observations, a published map identifies a layout, and each Run owns its latest results. Each has its own identity and lifetime.
 

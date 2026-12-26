@@ -2,7 +2,7 @@
 
 ## Current state
 
-`main` contains the application that was rebuilt from `94622bc`. macOS 0.5.0 is its first release, from `7c99b6d`. Windows 0.4.19 is still the earlier application, because the Windows package must be built on a Windows computer. After 0.5.0, `main` got the full Live values, the distance comparison for Live and recorded laps, faster recognition and the check for false floor scales. No release has them yet. `main` uses `run-library-v9.sqlite3`, so it does not read a 0.5.0 library.
+`main` contains the application that was rebuilt from `94622bc`. macOS 0.6.0 is the current release, tagged `v0.6.0-macos`. Windows 0.4.19 is still the earlier application, because the Windows package must be built on a Windows computer. Version 0.6.0 added the full Live values, the distance comparison for Live and recorded laps, faster recognition and the check for false floor scales. It uses `run-library-v9.sqlite3`, so it does not read a 0.5.0 library.
 
 Read these first:
 
