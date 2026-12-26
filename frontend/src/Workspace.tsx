@@ -119,6 +119,7 @@ export default function Workspace({
   const scanningGaps = useRef(false);
   const cutTrack = useMemo(() => !!result && limitsCutTrack(result), [result]);
   const outdated = !!result && limitsOutdated(result);
+  const problem = outdated ? "outdated" : result?.bird?.uneven ? "uneven" : cutTrack ? "partial" : undefined;
   const receipt = typeof stale === "object" ? stale : null;
   const reportIssue = typeof stale === "string" ? stale : receipt && "failed";
   const reportStale = !!reportIssue;
@@ -558,9 +559,10 @@ export default function Workspace({
     return (
       <Suspense fallback={<p>Opening report…</p>}>
         {feedback.reportBanner}
-        {(outdated || cutTrack) && (
-          <TrackNotice state={outdated ? "outdated" : "partial"} source={source.key}
-            track={locked ? undefined : trackAgain} extend={locked ? undefined : extendLimits} />
+        {problem && (
+          <TrackNotice state={problem} source={source.key} review={locked ? undefined : adjustGrid}
+            track={locked ? undefined : trackAgain}
+            extend={problem === "partial" && !locked ? extendLimits : undefined} />
         )}
         <AnalysisDesk
           // Keep the current player and selection mounted when an edit is cancelled.
@@ -854,7 +856,7 @@ export default function Workspace({
       )}
       {!job && (outdated || !trackGuided && (!calibrated || mode === "select")) && (
         <TrackNotice
-          state={!calibrated ? "missing" : outdated ? "outdated" : cutTrack ? "partial" : "recognized"}
+          state={!calibrated ? "missing" : problem ?? "recognized"}
           source={source.key}
           setUp={mode === "scale" ? undefined : () => {
             trackGrid.manual();
@@ -865,7 +867,7 @@ export default function Workspace({
             scanAgain();
           }}
           review={locked ? undefined : adjustGrid}
-          extend={cutTrack && !locked ? extendLimits : undefined}
+          extend={problem === "partial" && !locked ? extendLimits : undefined}
           track={locked ? undefined : trackAgain}
         />
       )}

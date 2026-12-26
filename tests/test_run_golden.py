@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from httpx import HTTPStatusError
+from httpx import HTTPStatusError
 
 from browser_fixture import save_oval, seed
 from run_fixture import publish_tracks, save_setup, saved_source
@@ -154,6 +155,27 @@ class RecordedGoldenTests(unittest.TestCase):
         for duration, missed, sectors in laps:
             self.assertEqual(missed, 0)
             self.assertAlmostEqual(sum(json.loads(sectors)), duration, delta=.01)
+
+    def test_a_lap_has_the_comparison_that_a_live_lap_has(self):
+        base = f'/activities/{self.session}/runs/{self.run_id}/sources/{self.link}'
+        report = self.get(base + '/report')
+        pins = {name: report.headers[name] for name in ('X-RC-Tracks', 'X-RC-Setup')}
+        first, second = (self.get(f"{base}/laps/{self.car['id']}/{n}", headers=pins).json() for n in (1, 2))
+        chrono = report.json()['result']['chrono']
+        for number, trace in ((1, first), (2, second)):
+            aligned = trace['aligned']
+            self.assertEqual({len(values) for values in (aligned['time'], *aligned['channels'].values())}, {201})
+            self.assertAlmostEqual(aligned['length'], chrono['length'], delta=.05)
+            self.assertAlmostEqual(aligned['time'][-1], LAPS[number - 1], delta=1 / FPS)
+            expected = chrono['cars'][str(self.car['id'])]['laps'][str(number)]
+            self.assertLess(max(abs(a - b) for a, b in zip(aligned['time'], expected['time'])), .05)
+        self.assertEqual(first['image'], second['image'])
+        picture = self.get(first['image'].removeprefix('/api'))
+        self.assertEqual((picture.status_code, picture.headers['Content-Type']), (200, 'image/jpeg'))
+        # The path lies on the picture.
+        self.assertTrue(all(0 <= p[2] <= first['width'] and 0 <= p[3] <= first['height'] for p in first['points']))
+        with self.assertRaisesRegex(HTTPStatusError, '404'):
+            self.get(f'{base}/map/{"0" * 24}')
 
     def test_metrics_load_the_values_stored_at_publication(self):
         metrics = self.get(f'/activities/{self.session}/runs/{self.run_id}/metrics').json()

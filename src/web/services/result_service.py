@@ -11,8 +11,8 @@ from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 import numpy as np
 
-from ...analysis.metrics import car_summary
-from ...core.bird import TrackPlane
+from ...analysis import metrics
+from ...core.bird import OVERHEAD, TrackPlane
 from ...core.drivable import mask_origin
 from ..measurements import analyse, matrix_for, measure_samples
 from . import media
@@ -81,7 +81,7 @@ def saved_cars(db, analyses: list[str], *, timed=False) -> dict[str, list[dict]]
                WHERE analysis IN (SELECT value FROM json_each(?)) ORDER BY rowid""", (keys,)):
         cars.setdefault(analysis, {})[track] = dict(
             track=track, name=alias or name or f'#{track}', laps=[],
-            summary=json.loads(summary) if summary else car_summary([]))
+            summary=json.loads(summary) if summary else metrics.car_summary([]))
     for analysis, track, number, at, duration, started, estimated, missed, sectors in db.execute(
             """SELECT analysis, track, number, at, duration, started, estimated, missed, sectors FROM lap
                WHERE analysis IN (SELECT value FROM json_each(?)) AND (duration IS NOT NULL OR NOT ?)
@@ -244,6 +244,8 @@ class ResultService:
             lap = pinned.published and db.execute(
                 'SELECT started, at FROM lap WHERE analysis=? AND track=? AND number=?',
                 (pinned.analysis.id, track, number)).fetchone()
+            reference = lap and db.execute("""SELECT track, started, at FROM lap
+                WHERE analysis=? AND sectors IS NOT NULL ORDER BY duration LIMIT 1""", (pinned.analysis.id,)).fetchone()
         versions, cal = pinned.versions, pinned.setup.calibration
         if pinned.published and not lap:
             raise HTTPException(404, 'Lap not found.')
@@ -261,24 +263,34 @@ class ResultService:
         try:
             video = _report_video(raw, source.link)
             fps = video['fps']
-            first, last = math.ceil(lap['started'] * fps), math.floor(lap['at'] * fps)
-            # A speed looks back at most four frames. Measure only the lap and that lead-in.
-            rows = [row.copy() for row in car['samples'] if first - 4 <= row['frame'] <= last]
-            measure_samples(rows, fps, cal, projection)
+
+            def measured(car, start, end):
+                # Speed and G need positions on both sides. Measure only the lap and that margin.
+                rows = [row.copy() for row in car['samples'] if (start - .5) * fps <= row['frame'] <= (end + .5) * fps]
+                measure_samples(rows, fps, cal, projection)
+                metrics.acceleration(rows, fps)
+                return rows, fps, start, end
+            this = measured(car, lap['started'], lap['at'])
+            other = reference and next((c for c in raw['cars'] if c['id'] == reference['track']), None)
+            aligned = metrics.aligned_lap(measured(other, reference['started'], reference['at']), this) if other else None
         except (ValueError, TypeError, KeyError, ArithmeticError, cv2.error) as exc:
             raise HTTPException(409, 'The saved report does not match this Run source.') from exc
         source.snapshot(versions.setup, versions.tracks)
-        return _lap_trace(source, video, rows, lap['started'], lap['at']), versions
+        return _lap_trace(source, video, *this, aligned, cal, projection), versions
 
     def _report_lap(self, source, track, number, versions):
         body, versions = self.read(source, versions.setup, versions.tracks)
         result = json.loads(body)
         result = result.get('result', result)
-        car = next((c for c in result['cars'] if c['id'] == track), None)
-        lap = car and next((l for l in car['laps'] if l['lap_number'] == number), None)
-        if not lap:
+        fps = result['video']['fps']
+        laps = {(c['id'], l['lap_number']): (c['samples'], fps, l['start_time'], l['end_time'])
+                for c in result['cars'] for l in c['laps']}
+        if (track, number) not in laps:
             raise HTTPException(404, 'Lap not found.')
-        return _lap_trace(source, result['video'], car['samples'], lap['start_time'], lap['end_time']), versions
+        timed = [(sum(l['sectors']), (int(car), int(n))) for car, c in result['chrono']['cars'].items()
+                 for n, l in c['laps'].items()]
+        aligned = metrics.aligned_lap(laps[min(timed)[1]], laps[track, number]) if timed else None
+        return _lap_trace(source, result['video'], *laps[track, number], aligned), versions
 
     def _prepare_projection(self, source, raw, setup, unavailable):
         """Prepare just the missing measurement geometry, without rendering an editor preview."""
@@ -354,21 +366,54 @@ class ResultService:
             return result
 
 
-def _lap_trace(source, video, rows, start, end):
-    """One lap in the shape that a Live lap uses: [seconds, km/h, x, y, starts after a gap] in camera pixels."""
-    fps = video['fps']
+def _lap_trace(source, video, rows, fps, start, end, aligned=None, cal=None, projection=None):
+    """One lap in the shape that a Live lap uses: [seconds, km/h, x, y, starts after a gap].
+
+    x and y are pixels of the overhead map. Without the saved floor geometry they are camera pixels.
+    """
+    floor = _overhead(source, cal, projection)
     first, last = math.ceil(start * fps), min(video['frames'] - 1, math.floor(end * fps))
     step = max(1, math.ceil((last - first) / 600))
     points, previous = [], None
     for row in rows:
         frame = row['frame']
-        if not row['observed'] or not first <= frame <= last:
+        if not row['observed'] or not first <= frame <= last or floor and row['world'] is None:
             continue
         gap = previous is None or frame != previous + 1
         previous = frame
         if gap or (frame - first) % step == 0 or frame == last:
-            points.append([frame / fps - start, row['speed'], row['x'], row['y'], gap])
-    return dict(points=points, view=source.video_id, width=video['width'], height=video['height'])
+            x, y = floor['pixel'](row['world']) if floor else (row['x'], row['y'])
+            points.append([frame / fps - start, row['speed'], x, y, gap])
+    if aligned:
+        for corner in aligned['corners']:
+            world = corner.pop('world')
+            corner['at'] = floor['pixel'](world) if floor else None
+    return dict(points=points, view=source.video_id, aligned=aligned,
+                **(floor['view'] if floor else dict(width=video['width'], height=video['height'])))
+
+
+def _overhead(source, cal, projection):
+    """The overhead map that the lap paths are drawn on, or None without the saved floor geometry."""
+    if not projection:
+        return None
+    outer = [list(point) for point in cal.drive_mask.outer] if cal.drive_mask else []
+    try:
+        saved = json.loads((source.folder / OVERHEAD).read_bytes())
+        if (not np.allclose(saved['matrix'], projection.matrix) or saved['lens'] != projection.lens
+                or not (source.folder / f"bird-{saved['key']}.jpg").is_file()):
+            return None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+    def pixel(world):
+        return ((np.asarray(world) - saved['start']) * saved['ppm']).round(2).tolist()
+    link = source.source
+    circuit = dict(ppm=saved['ppm'], width=saved['width'], height=saved['height'], fit=saved['fit'],
+                   gridOrigin=pixel((0, 0)), outer=outer) if saved['fit'] and outer else None
+    return dict(pixel=pixel, view=dict(
+        width=saved['width'], height=saved['height'], area=[pixel(p) for p in outer],
+        finish=[pixel(p) for p in projection.finish], circuit=circuit,
+        image=f'/api/activities/{link.session_id}/runs/{link.run_id}/sources/{link.link.id}/map/{saved["key"]}'))
 
 
 def _plane(recording, raw, setup):

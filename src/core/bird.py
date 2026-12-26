@@ -15,9 +15,11 @@ import numpy as np
 
 from ..analysis.metrics import THRESHOLD
 from .track_alignment import align_frames
-from .tile_fit import camera_pixels, fit_tiles
+from .tile_fit import camera_pixels, cell_skew, fit_tiles
 
 CACHE_VERSION = 3
+OVERHEAD = 'overhead.json'
+UNEVEN = .15   # cell_skew of a calibration to check. Correct marks stay below .13
 
 
 def file_key(video):
@@ -105,12 +107,12 @@ class FloorProjection:
         self.reference = cal.reference
         self.fit = None
         marks = cal.tile_points
+        cap = cv2.VideoCapture(str(video))
+        try:
+            size = tuple(int(cap.get(k)) for k in (cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT))
+        finally:
+            cap.release()
         if marks:
-            cap = cv2.VideoCapture(str(video))
-            try:
-                size = tuple(int(cap.get(k)) for k in (cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT))
-            finally:
-                cap.release()
             matrix, self.lens, self.fit = fit_tiles(marks, size, self.lens)
             # The cached fit must not be normalized in place.
             self.matrix = matrix.copy()
@@ -128,6 +130,8 @@ class FloorProjection:
         if abs(z) < 1.e-9:
             raise ValueError('The projection is too close to the horizon. Recalibrate the track.')
         self.matrix /= z
+        # Exchanged sides or a wrong tile count give a floor that no camera sees like this.
+        self.uneven = all(size) and cell_skew(np.linalg.inv(self.matrix), size) > UNEVEN
         self.plane_key = _key([file_key(video), self.reference, self.matrix.tolist(), self.lens])
 
     def reference_pixels(self, positions):
@@ -260,8 +264,12 @@ class TrackPlane(FloorProjection):
                 except OSError:
                     pass
         source = 'Floor tile grid' if self.fit else 'Manual four-point calibration'
+        # A lap comparison draws on this picture without the video. It is a cache, like the picture.
+        atomic_bytes(self.folder / OVERHEAD, json.dumps(dict(
+            key=key, matrix=self.matrix.tolist(), lens=self.lens, start=start.tolist(), ppm=ppm,
+            width=w, height=h, fit=self.fit)).encode())
         output['bird'] = dict(image=f'/api/videos/{video_id}/bird/{key}.jpg', width=w, height=h,
-                              planeKey=self.plane_key,
+                              planeKey=self.plane_key, uneven=self.uneven,
                               gridOrigin=px([0., 0.] if self.fit else self.corners[0]),
                               fit=self.fit,
                               ppm=ppm, finish=[px(p) for p in self.finish],

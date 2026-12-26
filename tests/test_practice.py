@@ -124,7 +124,8 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual({len(values) for values in aligned['channels'].values()}, {201})
         self.store.save_map(SimpleNamespace(id='view', circuit=dict(ppm=100.), jpeg=b'overhead'))
         trace = report.trace(stint, 2)
-        self.assertEqual((trace['map'], trace['circuit']), (True, dict(ppm=100.)))
+        self.assertEqual((trace['image'], trace['circuit']),
+                         (f'/api/practice/{self.key}/runs/{self.store.run.id}/maps/view', dict(ppm=100.)))
         self.assertEqual(report.map('view'), b'overhead')
         with self.assertRaises(NotFound):
             report.map('other')

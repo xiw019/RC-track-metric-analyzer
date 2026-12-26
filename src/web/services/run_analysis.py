@@ -59,7 +59,8 @@ class RunAnalysis:
             for corner in aligned['corners']:
                 # The points of a trace are floor pixels too.
                 corner['at'] = [round(metres * geometry['ppm'], 2) for metres in corner.pop('world')]
-        return dict(lap_trace(rows, start, geometry), aligned=aligned, map=bool(circuit),
+        return dict(lap_trace(rows, start, geometry), aligned=aligned,
+                    image=f'/api/practice/{self.session}/runs/{self.run}/maps/{geometry["id"]}' if circuit else None,
                     circuit=json.loads(circuit[0]) if circuit and circuit[0] else None)
 
     def map(self, view):

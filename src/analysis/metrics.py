@@ -22,6 +22,8 @@ import numpy as np
 CLEAN = 1.07          # Laps more than 7% slower than the median are mistakes.
 BRAKING = -2.0        # m/s^2. Slowing harder than this starts a braking zone.
 STEP = .05            # m between points on the reference line.
+PATH_WINDOW = 7 / 60  # s of smoothing on the reference line.
+SPEED_WINDOW = 5 / 60 # s of smoothing on the speed curves.
 POINTS = 200          # Points per lap returned for charts and live gaps.
 HOLD = .1             # s. A record must hold this long.
 CHORD = 4             # Steps spanned by one speed reading.
@@ -298,6 +300,15 @@ def _joined(rows):
     return car_summary([lap['duration'] for lap in laps if lap['duration'] is not None], motion, sum(map(min, zip(*splits))) if splits else None)
 
 
+def _window(lap, frames, seconds):
+    """An odd number of frames that spans the same time at every frame rate.
+
+    A fixed number of frames cuts more off each corner at a low rate, which shortens the lap.
+    """
+    rate = (frames[-1] - frames[0]) / lap['lap_time']
+    return 2 * round((seconds * rate - 1) / 2) + 1
+
+
 def _smooth(values, size):
     size = min(size, len(values) - (1 - len(values) % 2))
     if size < 3:
@@ -336,8 +347,11 @@ def _progress(xy, ref):
         lo, hi = max(0, i - 6), min(len(ref), i + reach)
         j = lo + int(np.argmin(np.hypot(*(ref[lo:hi] - p).T)))
         i = max(i, j)
-        out.append(i * STEP)
-    return np.array(out)
+        # The nearest place on the two segments that meet at this point, not just the point.
+        a, b = ref[max(0, i - 1)], ref[min(len(ref) - 1, i + 1)]
+        along = float((p - ref[i]) @ (b - a) / max(float((b - a) @ (b - a)), 1e-9)) * (2 if 0 < i < len(ref) - 1 else 1)
+        out.append(min(max(i + min(max(along, -.5), .5), 0), len(ref) - 1) * STEP)
+    return np.maximum.accumulate(out)
 
 
 def analyse_race(cars, fps, distances=None):
@@ -384,12 +398,12 @@ def align_laps(series, reference=None):
     series maps (car, lap number) to (lap, lap_series). None when no lap can be the reference.
     """
     candidates = [(lap['lap_time'], key) for key, (lap, s) in series.items()
-                  if s[4] > .9 and not lap.get('estimated') and not np.isnan(s[2]).all()]
+                  if s[4] > .9 and not np.isnan(s[2]).all()]
     if not candidates:
         return None
     ref_key = reference or min(candidates)[1]
-    ref_xy = series[ref_key][1][1]
-    path = _smooth(ref_xy, 7)
+    ref_lap, (ref_frames, ref_xy, *_) = series[ref_key]
+    path = _smooth(ref_xy, _window(ref_lap, ref_frames, PATH_WINDOW))
     arc = np.r_[0, np.cumsum(np.hypot(*np.diff(path, axis=0).T))]
     length = float(arc[-1])
     if length < 2:
@@ -403,6 +417,7 @@ def align_laps(series, reference=None):
         if observed < .6:
             continue
         q = _progress(xy, ref)
+        speed = _smooth(np.nan_to_num(v), _window(lap, frames, SPEED_WINDOW))
         if q[-1] < .9 * (len(ref) - 1) * STEP:
             continue
         elapsed = (frames - frames[0]) / (frames[-1] - frames[0]) * lap['lap_time']
@@ -411,8 +426,8 @@ def align_laps(series, reference=None):
         at = lambda x: np.interp(x, d, elapsed)
         on_grid = lambda values: np.interp(grid, d, values)
         laps[key] = dict(
-            time=at(sample_at), speed=np.interp(sample_at, d, _smooth(np.nan_to_num(v), 5)),
-            v=on_grid(_smooth(np.nan_to_num(v), 5)), a=on_grid(a),
+            time=at(sample_at), speed=np.interp(sample_at, d, speed),
+            v=on_grid(speed), a=on_grid(a),
             sectors=[float(at(b) - at(a_)) for a_, b in zip(cuts, cuts[1:])],
             lap=lap,
         )
@@ -422,6 +437,47 @@ def align_laps(series, reference=None):
                 path=ref[np.minimum(len(ref) - 1, np.round(sample_at / STEP).astype(int))].tolist(),
                 corners=[dict(name=f'T{n + 1}', distance=float(grid[apex]), world=ref[apex].tolist())
                          for n, apex in enumerate(_corners(laps, grid))])
+
+
+def lap_frames(fps, number, start, end):
+    """The bounds of a lap in seconds, as the lap that lap_series reads."""
+    return dict(lap_number=number, lap_time=end - start, start_frame=math.ceil(start * fps),
+                end_frame=math.ceil(end * fps))
+
+
+def aligned_lap(reference, lap):
+    """Readings of one lap at equal distances along a reference lap, or None.
+
+    Both are (samples, fps, start, end) with measured samples and seconds. Every lap that uses
+    the same reference has the same place on the track at the same index.
+    """
+    def series(samples, fps, start, end):
+        bounds = lap_frames(fps, 0, start, end)
+        return bounds, lap_series(samples, bounds)
+    laps = dict(reference=series(*reference), lap=series(*lap))
+    if any(found is None for _, found in laps.values()):
+        return None
+    # The corners come from the reference alone, so they do not differ between two laps.
+    base = align_laps(dict(reference=laps['reference']), 'reference')
+    found = align_laps(laps, 'reference')
+    if not base or not found or 'lap' not in found['laps']:
+        return None
+    samples, fps, start, _ = lap
+    aligned = found['laps']['lap']
+    channels = {name: _along(samples, field, start + aligned['time'], fps)
+                for name, field in (('acceleration', 'accel'), ('lateral', 'g_lat'), ('longitudinal', 'g_long'))}
+    return dict(length=base['length'], corners=base['corners'], time=aligned['time'].round(4).tolist(),
+                channels=dict(speed=aligned['speed'].round(2).tolist(), **channels))
+
+
+def _along(samples, field, times, fps):
+    """A reading at each time. A time without a measured reading beside it has None."""
+    rows = [(s['frame'] / fps, s[field]) for s in samples if s.get(field) is not None]
+    if not rows:
+        return [None] * len(times)
+    at, values = np.array(rows).T
+    near = np.abs(at[np.abs(at[:, None] - times).argmin(axis=0)] - times) <= LIVE_GAP
+    return [round(float(v), 3) if ok else None for v, ok in zip(np.interp(times, at, values), near)]
 
 
 def _corners(laps, grid):

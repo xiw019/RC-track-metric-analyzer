@@ -38,6 +38,28 @@ The sectors differ by at most 0.06 s. Each input measured its own floor scale an
 
 **Recognition.** The old and new search ran on 60 pictures of six clips. With dotted mats the mean fell from 9.2 to 4.0 s and the longest from 13.2 to 4.9 s. The new search found 12 of 12, the old one 11. With ordinary seams both found 19 of 48 and took about 0.9 s. No scale was more than 10% off. Skipping repeated proposals entirely gave one scale 28% off, so they still count as candidates.
 
+### False floor scales and lap length
+
+Measured on 25 December 2026 on a Mac with pictures from seven private clips.
+
+**False scales.** A lattice through the wrong crossings also fits a plane, but no camera sees square tiles like that. The check compares the two tile axes for the focal length that suits them best. In 155 correct lattices the deviation was at most 0.042. In 14 false ones it was at least 0.109. The limit is 0.08.
+
+| Pictures | False scales before | After |
+| --- | --- | --- |
+| 432 at several compression levels | 7 | 0 |
+
+The seam search now recognizes 78 of 144 pictures, before 69. The search for dotted mats also reads ordinary floors, 69 of 72 at three compression levels and uncompressed, none false. It is the fallback for both. Stacking several frames was tried and dropped, because it found fewer floors (21 of 36, one frame 25 of 36) and gave one false scale.
+
+**Limits.** The check assumes that the camera centre is near the middle of the picture. A crop of 10% on one side gave 0.069 to 0.098, so some of these videos are rejected. A crop of 20% is rejected.
+
+**Marked size.** The same deviation warns about a marked rectangle above 0.15. Of 155 simulated correct rectangles with 3 px of marking noise, none crossed the limit. Exchanged sides crossed it in 95% of cases, a count that is wrong by two tiles in about half, and a count that is wrong by one tile in 4 to 8%. The warning does not replace counting.
+
+**Time gap.** On a simulated circle at a known pace, the roughness of the time curve fell from 7.7 to 0.2 ms at 60 fps without noise and from 8.2 to 4.5 ms with 1 cm of noise. The sector error stayed between 8 and 17 ms.
+
+**Lap length.** Path smoothing covered seven frames at any frame rate. With every second frame removed, the same laps measured 23.1 m, not 24.1 m. Smoothing now covers the same time at each rate. A simulated circle at 30, 60 and 120 fps gives lengths within 1.5 cm, before 7.5 cm.
+
+IMG_0164 measured 24.3 m as a recording and 22.8 m as Live. The recording had skipped its fastest lap, because one frame was missing at the line, and used a longer lap as the reference. Both inputs now use the fastest lap, and the recording gives 23.5 m. The remaining 3% comes from the two separate floor scales, which differ by 1.4% at the median, and from positions that Live did not process. Best lap and peak G agree, 5.16 s and 2.8.
+
 ### Recorded laps on the rebuilt system
 
 Measured on 25 December 2026 on a Mac with the CPU engine, from upload to stored laps. Each run used automatic calibration, automatic limits, the first car found and the default line. The clips are private.

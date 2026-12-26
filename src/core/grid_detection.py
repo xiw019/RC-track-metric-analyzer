@@ -15,7 +15,7 @@ import numpy as np
 
 from .frame_reader import median_background
 from .seam_detection import _HALF, _OFFSETS, _PITCH, _patches
-from .tile_fit import _correct, _error, _lens, _solve
+from .tile_fit import _correct, _error, _lens, _solve, cell_skew
 
 _WORK = 1280        # long side used to propose tiles
 _REACH = 4          # crossings within this many tiles predict the next one
@@ -23,6 +23,7 @@ _JUMP = 3           # rails and stickers hide crossings: look this far past them
 _LIMIT = 40         # tiles from the seed in any direction
 _ENOUGH = 20        # crossings. Fewer can fit a floor at a false scale
 _AGREE = 4          # tiles that lead to one lattice end the search
+_SKEW = .08         # deviation from square tiles seen by a camera. Floors stay below .045, false lattices exceed .10
 _MAX_POINTS = 96    # the tile fit accepts at most this many
 
 
@@ -689,6 +690,12 @@ def _spread(known, fixed, limit):
     return chosen
 
 
+def _skew(known, size):
+    """cell_skew of a lattice. One through every second corner of a floor also fits a plane."""
+    matrix = cv2.findHomography(np.float64(list(known)), np.float64(list(known.values())), cv2.RANSAC, 4.)[0]
+    return math.inf if matrix is None else cell_skew(matrix, size)
+
+
 def _winner(results):
     """A larger lattice can replace a partial match and overlap another candidate."""
     if not results:
@@ -753,7 +760,7 @@ def detect_grid(frame, attempts=40, *, dotted=False, cancel=None):
                for r in results):
             continue
         known = _lattice(gray, quad, floor)
-        if not known or len(known) < 12:
+        if not known or len(known) < 12 or _skew(known, gray.shape[::-1]) > _SKEW:
             continue
         twin = next((k for k, r in enumerate(results) if _same(known, r)), None)
         if twin is None:

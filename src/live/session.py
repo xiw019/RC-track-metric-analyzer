@@ -21,7 +21,7 @@ from .receiver import HEIGHT, WIDTH, Receiver, WindowsReceiver, frame_rate, free
 from .track import TrackMap, scan_track
 
 MINIMUM_SECONDS = 2
-SCANS = 4    # Pictures searched for ordinary seams before the slow search for dotted mats.
+SCANS = 2    # Pictures searched for ordinary seams before the slow search for dotted mats.
 TIMING_STOPPED = 'Timing stopped. Check storage and restart automatic timing.'
 CAPTURE_CHANGED = 'The camera changed. Check the current view and try again.'
 TIMING_ONLY = 'Only automatic timing uses track marks.'

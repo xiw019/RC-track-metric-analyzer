@@ -66,15 +66,15 @@ export type Trace = {
   height?: number;
   area?: number[][];
   finish?: number[][];
-  /** The server has the overhead picture of this view. */
-  map?: boolean;
+  /** The overhead picture under the paths. */
+  image?: string | null;
   circuit?: (CircuitView & { outer: Pixel[] }) | null;
   aligned?: Aligned | null;
 };
 /** 201 readings at equal distances along the reference lap of the view. */
 export type Aligned = {
   length: number;
-  corners: { name: string; distance: number; at: Pixel }[];
+  corners: { name: string; distance: number; at: Pixel | null }[];
   time: number[];
   channels: Record<"speed" | "acceleration" | "lateral" | "longitudinal", (number | null)[]>;
 };

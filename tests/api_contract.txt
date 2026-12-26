@@ -21,6 +21,7 @@ DELETE /api/activities/{key}/vehicles/photos/{stint} path:key:string path:stint:
 GET /api/activities/{key}/vehicles/photos/{stint} path:key:string path:stint:string
 GET /api/activities/{key}/vehicles/summary path:key:string
 GET /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/laps/{track}/{number} header:X-RC-Setup?:null|string header:X-RC-Tracks?:null|string path:link_id:string path:number:integer path:run_id:string path:session_id:string path:track:integer
+GET /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/map/{key} path:key:string path:link_id:string path:run_id:string path:session_id:string
 GET /api/activities/{session_id}/runs/{run_id}/sources/{link_id}/report header:X-RC-Setup?:null|string header:X-RC-Tracks?:null|string path:link_id:string path:run_id:string path:session_id:string
 GET /api/activity-trash
 POST /api/activity-trash/{entry}/restore path:entry:string

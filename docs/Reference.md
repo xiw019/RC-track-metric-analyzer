@@ -24,7 +24,7 @@ Suppose your gap is +0.300 s entering a bend and +0.100 s leaving it. You gained
 
 Without a floor scale, compare the complete lap times in the recording timeline. With a scale and enough observations, you can see how that gap changed along the way.
 
-To set the distance axis, Studio uses the fastest lap with clear crossings, speed readings and more than 90% observed coverage. Choosing another lap under **Reference** changes the comparison while keeping that axis. It divides the path into three equal distances. Both cars use those boundaries. If a lap has a time but no comparison chart, check that it covers at least 90% of the reference path and has observations in at least 60% of its frames.
+To set the distance axis, Studio uses the fastest lap with speed readings and more than 90% observed coverage. Choosing another lap under **Reference** changes the comparison while keeping that axis. It divides the path into three equal distances. Both cars use those boundaries. If a lap has a time but no comparison chart, check that it covers at least 90% of the reference path and has observations in at least 60% of its frames.
 
 ### Understand the rankings
 

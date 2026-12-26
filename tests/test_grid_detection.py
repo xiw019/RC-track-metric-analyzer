@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 
 from unittest.mock import patch
-from src.core.grid_detection import _winner, detect_grid, grid_attempts, grid_views, stack_frames
+from src.core.grid_detection import _skew, _winner, detect_grid, grid_attempts, grid_views, stack_frames
 from src.core.tile_fit import fit_tiles
 
 PITCH = 64
@@ -171,6 +171,24 @@ class GridDetectionTests(unittest.TestCase):
         noise = np.random.default_rng(1).integers(0, 255, (360, 480, 3), dtype=np.uint8)
         self.assertIsNone(detect_grid(noise))
         self.assertIsNone(detect_grid(np.zeros((90, 120, 3), np.uint8)))
+
+
+class SkewTests(unittest.TestCase):
+    def test_only_square_tiles_agree_with_a_camera(self):
+        # A camera 2.5 m high that looks down at 40 degrees. Tiles are 0.5 m.
+        focal, tilt = 900., np.radians(40)
+        turn = np.array([[1, 0, 0], [0, -np.sin(tilt), -np.cos(tilt)], [0, np.cos(tilt), -np.sin(tilt)]])
+
+        def pixel(x, y):
+            u, v, w = turn @ np.array([x, y, 0]) + (0, 0, 4.)
+            return 640 + focal * u / w, 360 + focal * v / w
+        cells = [(i, j) for i in range(-3, 4) for j in range(-3, 3)]
+        square = {(i, j): pixel(.5 * i, .5 * j) for i, j in cells}
+        slanted = {(i, j): pixel(.5 * (i + j), .5 * j) for i, j in cells}
+        oblong = {(i, j): pixel(.5 * i, j) for i, j in cells if abs(j) < 2}
+        self.assertLess(_skew(square, (1280, 720)), .02)
+        self.assertGreater(_skew(slanted, (1280, 720)), .2)
+        self.assertGreater(_skew(oblong, (1280, 720)), .2)
 
 
 class StackFramesTests(unittest.TestCase):

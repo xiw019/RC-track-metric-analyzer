@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from fastapi import FastAPI, Header, HTTPException, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from ..schemas import CarName
 from ..services.recording_store import RecordingStore, ReportSource
@@ -34,6 +34,13 @@ def register_results(app: FastAPI, store: RecordingStore, queue: TrackingJobs, s
     def lap(session_id: str, run_id: str, link_id: str, track: int, number: int, response: Response, setup: str | None = setup_header, tracks: str | None = tracks_header):
         source = store.report_source(session_id, run_id, link_id)
         return _versioned(response.headers, service.lap_samples(source, track, number, setup, tracks))
+
+    @app.get(saved + '/map/{key}')
+    def overhead_map(session_id: str, run_id: str, link_id: str, key: str):
+        path = store.report_source(session_id, run_id, link_id).folder / f'bird-{key}.jpg'
+        if len(key) != 24 or set(key) - set('0123456789abcdef') or not path.is_file():
+            raise HTTPException(404, 'Track map not found.')
+        return FileResponse(path, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=3600'})
 
     @app.get(saved + '/report')
     def saved_report(session_id: str, run_id: str, link_id: str, response: Response,
