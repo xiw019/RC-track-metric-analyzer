@@ -193,6 +193,12 @@ Git counted 614 production insertions and 1,234 deletions. The tracker split at 
 * At 582eee1 the source replayed stored observations for A and B against the installed 0.4.18 control. All six comparisons per recording matched, including six laps across both recordings, samples, reports and telemetry. JSON comparisons excluded generated image URLs only. Two CSVs and four JPEGs matched byte for byte. No new inference or installer exercise ran for this comparison.
 * The following candidate predates the retirement. Release validation on the integration commit and the private recording gate remain open.
 
+## Braking points and incomplete cars
+
+**Incomplete cars.** IMG_0186 has three cars. Car 01 was seen in 34% of the frames and has no lap, Car 02 has two laps and Car 03 one. The desk used to require a trace for every lap of every car, so it showed only the camera and the overhead picture. Now all three lines, the G meter and the comparison of the three laps are there. A Run without any lap was checked with the laps removed from the report of IMG_0170: the lines and G stay, and the desk says that no lap is complete.
+
+**Braking points.** A zone starts where the car slows harder than 2 m/s² for at least 0.1 s and covers 0.1 m. In the six laps of IMG_0170 each lap has six to eight zones on a circuit with seven corners. The first one starts at 2.1, 2.0, 2.0, 2.2 and 1.8 m. Lap 4 has none there because one frame was missed just before, and a zone whose start was not seen is left out. The full report and the read of a single lap gave the same zones for all nine laps of both recordings. There is no reference from the car itself, so this shows that the points repeat and not that they are accurate. Slowing can be braking, lifting off or a slide.
+
 ## Windows 0.4.19 publication
 
 PR #20 merged as `889e965`. The tag and the source tree used for the Windows x64 package match. The release owner approved two substitutions. Windows CI ran the full Python suite including the disposable upgrade test because Application Control blocked that test locally. The two local recordings A and B replaced the three historical reference sets. Checks ran separately across CI and the development PC. Local `dev.py release` remained blocked.

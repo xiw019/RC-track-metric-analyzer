@@ -21,6 +21,8 @@ import numpy as np
 
 CLEAN = 1.07          # Laps more than 7% slower than the median are mistakes.
 BRAKING = -2.0        # m/s^2. Slowing harder than this starts a braking zone.
+MIN_BRAKING = .1      # m. A car that hardly moves does not brake for a corner.
+BRAKE_HOLD = .1       # s. A shorter dip is jitter, and so is a shorter pause inside a zone.
 STEP = .05            # m between points on the reference line.
 PATH_WINDOW = 7 / 60  # s of smoothing on the reference line.
 SPEED_WINDOW = 5 / 60 # s of smoothing on the speed curves.
@@ -322,7 +324,7 @@ def _smooth(values, size):
 
 
 def lap_series(samples, lap):
-    """Per-frame floor position, speed and acceleration through one lap."""
+    """Per-frame floor position, speed and acceleration through one lap, with its braking zones."""
     rows = [s for s in samples
             if lap['start_frame'] <= s['frame'] <= lap['end_frame'] and s.get('world') is not None]
     if len(rows) < 8:
@@ -336,7 +338,28 @@ def lap_series(samples, lap):
     accel = [(s['frame'], s['accel']) for s in rows if s.get('accel') is not None]
     v = np.interp(grid, *map(np.array, zip(*speeds))) if speeds else np.full(len(grid), np.nan)
     a = np.interp(grid, *map(np.array, zip(*accel))) if accel else np.zeros(len(grid))
-    return grid, xy, v, a, observed
+    return grid, xy, v, a, observed, _braking(grid, accel, lap)
+
+
+def _braking(grid, accel, lap):
+    """The first and last index on grid of each zone in which the car slows hard.
+
+    accel has (frame, value) of the measured frames only. A zone that was under way at the
+    start of the lap or when a gap ended has no known braking point and is left out.
+    """
+    hold = BRAKE_HOLD * (lap['end_frame'] - lap['start_frame']) / lap['lap_time']
+    measured = np.isin(grid, [frame for frame, _ in accel])
+    slowing = np.zeros(len(grid), bool)
+    slowing[measured] = [value < BRAKING for _, value in accel]
+    edges = np.flatnonzero(np.diff(np.r_[0, slowing.astype(int), 0]))
+    zones = []
+    for start, end in zip(edges[::2], edges[1::2] - 1):
+        if zones and start - zones[-1][1] - 1 < hold:
+            zones[-1][1] = end
+        else:
+            zones.append([start, end])
+    return [(int(start), int(end)) for start, end in zones
+            if end - start + 1 >= hold and start > 0 and measured[start - 1]]
 
 
 def _progress(xy, ref):
@@ -380,7 +403,7 @@ def analyse_race(cars, fps, distances=None):
     for (car_id, number), lap in found['laps'].items():
         out['cars'][str(car_id)]['laps'][str(number)] = dict(
             sectors=lap['sectors'], time=[round(float(x), 4) for x in lap['time']],
-            speed=[round(float(x), 2) for x in lap['speed']])
+            speed=[round(float(x), 2) for x in lap['speed']], braking=lap['braking'])
     for car in out['cars'].values():
         rows = list(car['laps'].values())
         if rows:
@@ -413,7 +436,7 @@ def align_laps(series, reference=None):
     cuts = [0, length / 3, 2 * length / 3, length]
     sample_at = np.linspace(0, length, POINTS + 1)
     laps = {}
-    for key, (lap, (frames, xy, v, a, observed)) in series.items():
+    for key, (lap, (frames, xy, v, a, observed, braking)) in series.items():
         if observed < .6:
             continue
         q = _progress(xy, ref)
@@ -429,6 +452,11 @@ def align_laps(series, reference=None):
             time=at(sample_at), speed=np.interp(sample_at, d, speed),
             v=on_grid(speed), a=on_grid(a),
             sectors=[float(at(b) - at(a_)) for a_, b in zip(cuts, cuts[1:])],
+            # Where the car starts and stops slowing hard, in metres and in seconds of the lap.
+            braking=[dict(start=round(float(d[i]), 2), end=round(float(min(d[j], length)), 2),
+                          at=round(float(elapsed[i]), 4), until=round(float(elapsed[j]), 4),
+                          speed=round(float(speed[i]), 2)) for i, j in braking
+                     if min(d[j], length) - d[i] >= MIN_BRAKING],
             lap=lap,
         )
     if not laps:
@@ -467,6 +495,7 @@ def aligned_lap(reference, lap):
     channels = {name: _along(samples, field, start + aligned['time'], fps)
                 for name, field in (('acceleration', 'accel'), ('lateral', 'g_lat'), ('longitudinal', 'g_long'))}
     return dict(length=base['length'], corners=base['corners'], time=aligned['time'].round(4).tolist(),
+                braking=aligned['braking'],
                 channels=dict(speed=aligned['speed'].round(2).tolist(), **channels))
 
 

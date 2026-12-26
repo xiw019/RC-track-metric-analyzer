@@ -40,7 +40,7 @@ export function createPlayback(desk) {
     desk.sync(0);
     desk.sync(1);
     desk.paintVideo();
-    if (state.data.basic) {
+    if (state.page === 2 || !state.data.mapped) {
       desk.paintTimeline();
       return;
     }
@@ -49,13 +49,13 @@ export function createPlayback(desk) {
       if (state.trackLayer === 1) desk.overhead("bird");
       else desk.course("map", state.trackLayer === 2 ? "accel" : "report");
       const graph = desk.$("pacegraph");
-      const key = [
+      const key = graph && [
         graph.clientWidth,
         graph.clientHeight,
         env.devicePixelRatio,
         root.host.lang,
       ].join("|");
-      if (graph.layout !== key) {
+      if (graph && graph.layout !== key) {
         desk.paceGraph();
         graph.layout = key;
       }

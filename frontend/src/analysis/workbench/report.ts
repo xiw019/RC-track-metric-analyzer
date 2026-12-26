@@ -46,7 +46,8 @@ export function createReport(root: ShadowRoot, input: DeskInput, redraw: () => v
   const { cars, first, last, fps } = data;
   const prior = data.basic ? undefined : display.bookmark;
   const laps = rankLaps(cars);
-  const activeCar = prior?.selection[0].car ?? 0;
+  // Open on a car with a complete lap if there is one.
+  const activeCar = prior?.selection[0].car ?? (laps.indices[0] >= 0 ? 0 : laps.order[0] ?? 0);
   const bound = (frame: number) => Math.min(last, Math.max(first, frame));
   const state: ReportState = {
     data, laps, settings: display, activeCar, unit: display.unit,
@@ -88,9 +89,11 @@ export function createReport(root: ShadowRoot, input: DeskInput, redraw: () => v
   function go(page: number) {
     if (page !== 1 && page !== (data.basic ? 2 : 3)) return;
     if (page === 3 && !state.selection.length) {
-      const car = state.activeCar;
+      const active = state.activeCar;
+      const car = laps.indices[active] < 0 ? laps.order[0] : active;
       const lap = desk.lapIndexAt(car);
-      selectLap(car, lap < 0 ? laps.indices[car] : lap, lap >= 0);
+      const current = !!cars[car].laps[lap]?.aligned;
+      selectLap(car, current ? lap : laps.indices[car], current);
     }
     if (state.page === 3 && page === 1) leaveComparison();
     state.page = page;
@@ -129,6 +132,8 @@ export function createReport(root: ShadowRoot, input: DeskInput, redraw: () => v
     /** Metrics name a car "source/analysis/track" and a lap "car/number". */
     carIndex: (id: string) => cars.findIndex((car) => id === desk.carId(car)),
     lapId: ({ car, lap }: LapKey) => desk.carId(cars[car]) + "/" + cars[car].laps[lap].n,
+    /** The recorded video with the speed timeline. A Run with a floor scale has an overview instead. */
+    simple: () => state.page === 2 || !data.mapped,
     lapKey(lap: { car: string; number: number }): LapKey {
       const car = this.carIndex(lap.car);
       return { car, lap: cars[car].laps.findIndex((item) => item.n === lap.number) };
@@ -158,7 +163,7 @@ export function createReport(root: ShadowRoot, input: DeskInput, redraw: () => v
     jumpToLap(car: number, lap: number) {
       state.activeCar = car;
       state.frame = bound(Math.round(cars[car].laps[lap].start * fps));
-      go(2);
+      go(data.basic ? 2 : 1);
     },
     inspect(sector: number, lap: number) {
       const car = state.activeCar;

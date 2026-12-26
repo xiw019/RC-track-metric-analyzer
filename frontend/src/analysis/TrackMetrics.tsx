@@ -22,6 +22,8 @@ type Props = {
   selected: ReadonlyMap<string, string>;
   /** Selects a lap for comparison. Without it the source has no comparable laps. */
   toggleLap?: (lap: RunLap) => void;
+  /** False for a lap without distance data. */
+  comparable?: (lap: RunLap) => boolean;
   limit?: number;
   openLap: (lap: RunLap) => void;
   /** The lap that the driver compares against. Without one, the fastest lap of the Run. */
@@ -86,8 +88,8 @@ const Cars = memo(function Cars({ rows, unit, length, color, active, openCar }: 
   </Table>;
 });
 
-const Laps = memo(function Laps({ rows, color, selected, toggleLap, limit = Infinity, openLap, reference }: Pick<Props,
-  "rows" | "color" | "selected" | "toggleLap" | "limit" | "openLap" | "reference">) {
+const Laps = memo(function Laps({ rows, color, selected, toggleLap, comparable, limit = Infinity, openLap, reference }: Pick<Props,
+  "rows" | "color" | "selected" | "toggleLap" | "comparable" | "limit" | "openLap" | "reference">) {
   const [sorted, sort] = useState(false);
   const laps = rows.flatMap((row) => row.runLaps.map((lap) => ({ row, lap })));
   const spans = [...laps, ...rows.flatMap((row) => row.incomplete.map((lap) => ({ row, lap })))];
@@ -114,7 +116,7 @@ const Laps = memo(function Laps({ rows, color, selected, toggleLap, limit = Infi
       const labels = { "aria-labelledby": name + " " + number };
       return <tr key={lap.id} data-lap={lap.id} className={hue && "sel"}>
         <td><input type="checkbox" {...labels} checked={!!hue} style={{ accentColor: hue }}
-          disabled={!toggleLap || (full && !hue)} onChange={() => toggleLap?.(lap)} /></td>
+          disabled={!toggleLap || comparable?.(lap) === false || (full && !hue)} onChange={() => toggleLap?.(lap)} /></td>
         <td id={name}><Name row={row} color={color} /></td>
         <td><button {...labels} id={number} onClick={() => openLap(lap)}>{lap.ordinal}</button></td>
         <td>{lap.estimated && <span role="img" aria-label="Estimated crossing" title="Estimated crossing">≈ </span>}

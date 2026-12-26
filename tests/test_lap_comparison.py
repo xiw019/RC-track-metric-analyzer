@@ -41,6 +41,28 @@ class LapComparisonTests(unittest.TestCase):
         samples, *bounds = circle(60)
         self.assertIsNone(metrics.aligned_lap((samples, *bounds), (samples[:62], *bounds)))
 
+    def test_a_braking_point_is_where_hard_slowing_starts(self):
+        def braking(*pieces, lost=()):
+            # One value of acceleration per frame at 60 frames per second, at a steady 1 m per frame.
+            values = [value for value, count in pieces for _ in range(count)]
+            samples = [dict(frame=i, observed=i not in lost, world=[float(i), 0.], speed=20.,
+                            accel=None if i in lost else value) for i, value in enumerate(values)]
+            lap = dict(lap_number=1, lap_time=(len(values) - 1) / 60, start_frame=0, end_frame=len(values) - 1)
+            return metrics.align_laps({1: (lap, metrics.lap_series(samples, lap))})['laps'][1]['braking']
+        zone, = braking((0., 100), (-4., 40), (0., 160))
+        # One frame is 1 m here. Smoothing moves the ends of the reference by less than that.
+        self.assertAlmostEqual(zone['start'], 100, delta=1)
+        self.assertAlmostEqual(zone['end'], 139, delta=1)
+        self.assertAlmostEqual(zone['at'], 100 / 60, places=3)
+        self.assertAlmostEqual(zone['until'], 139 / 60, places=3)
+        self.assertEqual(zone['speed'], 20)
+        # Gentle slowing and a short dip are not braking. A short pause does not split a zone.
+        self.assertEqual(braking((0., 100), (-1.9, 40), (0., 60), (-4., 4), (0., 96)), [])
+        self.assertEqual(len(braking((0., 100), (-4., 20), (0., 3), (-4., 20), (0., 157))), 1)
+        # Nobody saw where these started.
+        self.assertEqual(braking((-4., 20), (0., 280)), [])
+        self.assertEqual(braking((0., 100), (-4., 40), (0., 160), lost=range(95, 105)), [])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -169,6 +169,9 @@ class RecordedGoldenTests(unittest.TestCase):
             self.assertAlmostEqual(aligned['time'][-1], LAPS[number - 1], delta=1 / FPS)
             expected = chrono['cars'][str(self.car['id'])]['laps'][str(number)]
             self.assertLess(max(abs(a - b) for a, b in zip(aligned['time'], expected['time'])), .05)
+            self.assertEqual(len(aligned['braking']), len(expected['braking']))
+            for own, other in zip(aligned['braking'], expected['braking']):
+                self.assertAlmostEqual(own['start'], other['start'], delta=.05)
         self.assertEqual(first['image'], second['image'])
         picture = self.get(first['image'].removeprefix('/api'))
         self.assertEqual((picture.status_code, picture.headers['Content-Type']), (200, 'image/jpeg'))

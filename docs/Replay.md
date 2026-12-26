@@ -44,7 +44,9 @@ The sector display subtracts Red’s time from Green’s. A negative difference 
 
 In **Lap Analysis**, set the cursor to **16.9 m** and enable **Lat G** and **Long G**. The same point stays selected. Green is moving at **14.9 km/h** and Red at **14.3 km/h**. Green is faster here, yet the gap later moves in Red’s favor.
 
-Choose a corner below **Distance traces**. Compare where the speed starts falling, the minimum speed and where it rises again. A driver who slows earlier may still carry more speed onto the next straight. The video shows motion and cannot distinguish lifting off from applying the brakes.
+Bars on **Racing lines** and triangles on the speed curve mark where each lap starts to brake. The **Braking points** table lists the points of the focus lap and how much earlier or later they are than on the reference lap. Select a row to move the cars there.
+
+Choose a corner under **Jump to corner**. Compare where the speed starts falling, the minimum speed and where it rises again. A driver who slows earlier may still carry more speed onto the next straight. The video shows motion and cannot distinguish lifting off from applying the brakes.
 
 Two laps suggest a question to investigate. Record more laps to test it.
 

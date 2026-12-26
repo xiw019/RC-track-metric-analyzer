@@ -79,7 +79,7 @@ The recording in **Run overview** shows a fading trail over the last 0.8 seconds
 * **Speed** uses red, yellow, blue and green in order of increasing speed. A common scale lets you compare cars. A fast car can still be slowing down.
 * **Trend** shows acceleration above +1.5 m/s² in green, deceleration below −1.5 m/s² in red and the range between them in cyan. Gray marks a missing reading.
 
-Speed uses up to five frames. Acceleration comes from the slope of speed over roughly 0.18 seconds on either side of a frame. Gaps, alignment failures and manual corrections interrupt this window. Braking points describe motion seen in the video. The camera cannot read the driver's inputs.
+Speed uses up to five frames. Acceleration comes from the slope of speed over roughly 0.18 seconds on either side of a frame. Gaps, alignment failures and manual corrections interrupt this window. A braking point is where the car starts to slow harder than 2 m/s² for at least 0.1 seconds. Studio leaves it out when a tracking gap or the finish line hides the start. Braking points describe motion seen in the video. The camera cannot read the driver's inputs.
 
 ### Lateral and longitudinal G
 

@@ -200,7 +200,8 @@
         "first": 6.21,
         "middle": 6.21,
         "last": 6.14
-       }
+       },
+       "braking": []
       },
       "2": {
        "sectors": [
@@ -219,7 +220,8 @@
         "first": 6.14,
         "middle": 5.68,
         "last": 5.68
-       }
+       },
+       "braking": []
       }
      },
      "ideal": {

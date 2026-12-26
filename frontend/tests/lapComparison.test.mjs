@@ -427,7 +427,7 @@ test("Incomplete reports explain the missing data and offer the next available e
     [[], track, "Choose the track and cars", "Choose cars", "select"],
     [cars, null, "Calibrate the track", "Track setup", "scale"],
     [cars, track, "Set a finish line", "Place the line", "finish"],
-    [cars.slice(0, 1), timed, "Two complete laps", "Review tracking", "select"],
+    [[{ ...cars[0], laps: [] }], timed, "No car has a complete lap", "Review tracking", "select"],
     [cars, timed, "incomplete distance data", "Review tracking", "select"],
   ]) {
     const { nodes, view, events, ui } = desk(recordingSession(video, {
@@ -439,6 +439,47 @@ test("Incomplete reports explain the missing data and offer the next available e
     editorButton(view(), button, "ctx")[0]();
     assert.deepEqual(events, [[mode, ui.state.frame]]);
   }
+});
+test("Lap Analysis lists the braking points of the focus lap against the reference", () => {
+  const field = fixture();
+  const zone = (start, end) => ({ start, end, at: start / 10, until: end / 10, speed: 20 });
+  const brake = (car, braking) => {
+    const { laps } = car, [first] = Object.keys(laps);
+    return { ...car, laps: { ...laps, [first]: { ...laps[first], braking } } };
+  };
+  const [a, b] = field.cars.map((car) => car.id);
+  field.chrono.cars = {
+    [a]: brake(field.chrono.cars[a], [zone(4, 6), zone(12, 13)]),
+    [b]: brake(field.chrono.cars[b], [zone(3.2, 5), zone(8, 9)]),
+  };
+  const { ui, nodes } = desk(recordingSession(video, field));
+  ui.go(3);
+  const text = () => nodes.get("main").innerHTML.split("Braking points")[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  assert.match(text(), /B1 4\.0 m [\d.]+ \S+ 3\.2 m [\d.]+ \S+ 0\.8 m later B2 12\.0 m [\d.]+ \S+ — — —/);
+  ui.toggleLap(1, 0);
+  assert.doesNotMatch(text(), /later|Reference/);
+});
+test("A car without a lap or without lap data keeps the map, G and comparison of the others", () => {
+  const field = fixture();
+  field.cars.push({ ...field.cars[0], id: 21, name: "Lost", laps: [] });
+  const { ui, nodes } = desk(recordingSession(video, field));
+  ui.go(1);
+  assert.match(nodes.get("main").innerHTML, /id="map".*id="liveG"/s);
+  ui.clear();
+  ui.selectCar(field.cars.length - 1);
+  assert.match(nodes.get("main").innerHTML, /id="liveG"/);
+  ui.go(3);
+  assert.equal(ui.state.page, 3);
+  assert.equal(ui.state.selection[0].car, ui.state.laps.order[0]);
+});
+test("A mapped Run without a complete lap still shows the map and G", () => {
+  const field = fixture();
+  const { ui, nodes } = desk(recordingSession(video, { ...field, calibration: { points: [[0, 0], [10, 0], [10, 5]] },
+    finish: { placed: true, default: true, world: null }, chrono: null, cars: field.cars.map((car) => ({ ...car, laps: [] })) }));
+  assert.match(nodes.get("main").innerHTML, /id="map".*id="liveG".*No car has a complete lap/s);
+  assert.doesNotMatch(nodes.get("main").innerHTML, /pacegraph/);
+  ui.go(2);
+  assert.match(nodes.get("main").innerHTML, /id="focus0"/);
 });
 test("full and partial reports return to Runs without archive controls", () => {
   for (const result of [fixture(), { ...fixture(), chrono: null }]) {

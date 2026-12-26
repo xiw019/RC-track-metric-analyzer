@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { fastest, rankLaps } from "../src/analysis/workbench/selection.ts";
 import { frameIndex, recordingSession } from "../src/analysis/workbench/session.ts";
 import {
   measuredSpeedColor,
@@ -252,7 +253,6 @@ test("Incomplete distance data keeps every car and timed lap on the timeline", (
     { bird: null },
     { chrono: null },
     { cars: [] },
-    { cars: [{ ...car, laps: [car.laps[0]] }] },
   ]) {
     const input = { ...result, ...change };
     const data = recordingSession(v, input);
@@ -262,9 +262,22 @@ test("Incomplete distance data keeps every car and timed lap on the timeline", (
       input.cars.map((c) => c.laps.map((l) => l.lap_number)),
     );
   }
+  assert.deepEqual([null, undefined].map((bird) => recordingSession(v, { ...result, bird }).mapped), [false, false]);
+});
+test("Only the lap without distance data is left out of the comparison", () => {
   const bad = structuredClone(result);
-  bad.chrono.cars["7"].laps["1"].time = [];
-  assert.equal(recordingSession(v, bad).basic, true);
+  bad.chrono.cars["7"].laps["1"] = { ...trace, time: [] };
+  const d = recordingSession(v, bad);
+  assert.equal(d.basic, false);
+  assert.deepEqual(d.cars[0].laps.map((lap) => lap.aligned), [false, true]);
+  const ranked = rankLaps(d.cars);
+  assert.deepEqual(ranked.rows.map(({ l }) => l.n), [2]);
+  assert.deepEqual(ranked.indices, [1]);
+});
+test("A floor scale shows the map and G before any lap is complete", () => {
+  const d = recordingSession(v, { ...result, chrono: null, cars: [{ ...car, laps: [] }] });
+  assert.deepEqual([d.mapped, d.basic, d.path], [true, true, undefined]);
+  assert.deepEqual(rankLaps(d.cars).order, []);
 });
 test("Two cars with one lap each remain comparable by their recorded IDs", () => {
   const second = { ...car, id: 3, name: "Red", laps: car.laps.slice(1) };
@@ -296,8 +309,10 @@ test("A missing trace in a mixed field never hides another car or its laps", () 
     ...result,
     cars: [car, { ...car, id: 11, laps: [], name: "Second" }],
   });
-  assert.equal(d.basic, true);
-  assert.equal(d.hasSpeed, true);
+  assert.deepEqual([d.mapped, d.basic, d.hasSpeed], [true, false, true]);
+  const ranked = rankLaps(d.cars);
+  assert.deepEqual([ranked.indices, ranked.order], [[0, -1], [0]]);
+  assert.deepEqual(fastest(ranked), [{ car: 0, lap: 0 }]);
   assert.deepEqual(
     d.cars.map((c) => c.laps.length),
     [2, 0],
@@ -305,8 +320,9 @@ test("A missing trace in a mixed field never hides another car or its laps", () 
 });
 test("A corrupt trace cannot enter distance comparison", () => {
   const bad = structuredClone(result);
-  bad.chrono.cars[7].laps[2].speed[10] = null;
-  assert.equal(recordingSession(v, bad).basic, true);
+  bad.chrono.cars[7].laps[2] = { ...trace, speed: trace.speed.with(10, null) };
+  assert.deepEqual(recordingSession(v, bad).cars[0].laps.map((lap) => lap.aligned), [true, false]);
   delete bad.chrono.cars;
+  assert.equal(recordingSession(v, bad).basic, true);
   assert.equal(recordingSession(v, bad).cars[0].laps.length, 2);
 });

@@ -121,9 +121,10 @@ export function createVisuals(desk) {
     }
     ctx.globalAlpha = 1;
   }
+  // A car without a lap shows everything that it drove.
   function lapline(ctx, i, j, xy, color, w) {
-    let l = desk.lapsFor(i)[j];
-    trail(ctx, i, desk.frameAt(l.start), desk.frameAt(l.end), xy, color, w);
+    const l = desk.lapsFor(i)[j];
+    trail(ctx, i, l ? desk.frameAt(l.start) : state.data.first, l ? desk.frameAt(l.end) : state.data.last, xy, color, w);
   }
   // The reconstructed circuit for the loaded overhead image, if the tile fit
   // and track limits allow one. It is computed once per image.
@@ -170,10 +171,36 @@ export function createVisuals(desk) {
         dot(ctx, ...xy(p.world), i === 0 ? 5 : 7, desk.co(i), i === 1);
     }
   }
+  // A wide band where the selected lap slows hard, with a bar across the line at the braking point.
+  function braking(ctx, slot, xy) {
+    const { start, braking: zones } = desk.selectedLap(slot);
+    const { car } = state.selection[slot];
+    for (const { at, until } of zones) {
+      const f0 = desk.frameAt(start + at), f1 = desk.frameAt(start + until);
+      const rows = [...desk.carAt(car).samples.range(f0, f1 + 1)].filter(hasWorld).map((s) => xy(s.world));
+      if (rows.length < 2) continue;
+      ctx.globalAlpha = 0.35;
+      line(ctx, rows, desk.co(slot), 8);
+      ctx.globalAlpha = 1;
+      const [u, v] = rows[0],
+        [p, q] = rows.find(([a, b]) => Math.hypot(a - u, b - v) > 2) ?? rows.at(-1),
+        ang = Math.atan2(q - v, p - u) + Math.PI / 2,
+        x = Math.cos(ang) * 8,
+        y = Math.sin(ang) * 8,
+        bar = [[u - x, v - y], [u + x, v + y]];
+      line(ctx, bar, "#101010", 6);
+      line(ctx, bar, desk.co(slot), 3);
+    }
+  }
   function drawCourse(el, ctx, w, h, mode, track) {
-    const { path } = state.data;
-    const xs = path.map((p) => p[0]),
-      ys = path.map((p) => p[1]);
+    // Without a complete lap there is no centre line and no sectors.
+    const path = state.data.path ?? [];
+    const drawn = path.length || track ? path
+      : state.data.cars.flatMap((car) => car.samples.observed.filter(hasWorld).map((s) => s.world));
+    const xs = drawn.map((p) => p[0]),
+      ys = drawn.map((p) => p[1]);
+    if (!xs.length && !track) return ([x, y]) => [x, y];
+    const marks = path.length ? [0, 67, 133] : [];
     if (track) {
       // Circuit pixels to metres from the grid origin, as used by the path.
       const left = (track.origin[0] - state.data.origin[0]) / state.data.ppm,
@@ -182,10 +209,12 @@ export function createVisuals(desk) {
       xs.push(left, left + track.cols * size);
       ys.push(top, top + track.rows * size);
     }
-    const x = Math.min(...xs),
-      y = Math.min(...ys),
-      vw = Math.max(...xs) - x,
-      vh = Math.max(...ys) - y;
+    const low = (values) => values.reduce((a, b) => Math.min(a, b)),
+      high = (values) => values.reduce((a, b) => Math.max(a, b));
+    const x = low(xs),
+      y = low(ys),
+      vw = Math.max(0.5, high(xs) - x),
+      vh = Math.max(0.5, high(ys) - y);
     const trans = fit(w, h, vw, vh, Math.min(w, h) * (track ? 0.05 : 0.105)),
       xy = ([u, v]) => trans.xy([u - x, v - y]),
       points = path.map(xy);
@@ -208,7 +237,8 @@ export function createVisuals(desk) {
 
     line(ctx, points, "#626262", 1, [5, 6]);
     if (mode === "report")
-      state.data.cars.forEach((r, i) =>
+      state.data.cars.forEach((r, i) => {
+        if (!r.laps.length) return lapline(ctx, i, -1, xy, desk.cols[i], 1);
         r.laps.forEach((_, j) =>
           lapline(
             ctx,
@@ -218,8 +248,8 @@ export function createVisuals(desk) {
             desk.cols[i],
             j === desk.fastestIndex(i) ? 2.1 : 1,
           ),
-        ),
-      );
+        );
+      });
     else if (mode === "accel")
       lapline(
         ctx,
@@ -239,7 +269,9 @@ export function createVisuals(desk) {
           desk.co(i),
           i === 0 ? 2.5 : 1.7,
         );
-    for (let j of [0, 67, 133]) {
+    if (mode === "compare")
+      for (let i = state.selection.length - 1; i >= 0; i--) braking(ctx, i, xy);
+    for (let j of marks) {
       let [u, v] = points[j],
         p = points[j + 1],
         ang = Math.atan2(p[1] - v, p[0] - u) + Math.PI / 2;
@@ -271,7 +303,7 @@ export function createVisuals(desk) {
           ang = Math.atan2(v - h / 2, u - w / 2);
         tag(t.name, u + Math.cos(ang) * off, v + Math.sin(ang) * off, desk.W);
       }
-    for (let j of [0, 67, 133]) {
+    for (let j of marks) {
       let [u, v] = points[j];
       tag(
         j === 0 ? "S/F" : j === 67 ? "S2" : "S3",
