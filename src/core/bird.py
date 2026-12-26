@@ -154,8 +154,11 @@ class GroundMotion:
     def reference_pixels(self, positions):
         return reference_pixels(self.matrix, self.lens, positions)
 
+    def registered(self, frame):
+        return 0 <= frame < len(self.ok) and bool(self.fixed or self.ok[frame])
+
     def world(self, point, frame):
-        if not 0 <= frame < len(self.ok) or (not self.fixed and not self.ok[frame]):
+        if not self.registered(frame):
             return None
         ref = _project(self.transforms[frame], point)
         if ref is None:
@@ -175,6 +178,9 @@ class TrackPlane(FloorProjection):
         self.in_range = ok[self.first:self.last+1]
         self.ground = GroundMotion(self.matrix, self.lens, transforms, ok, cal)
         self.finish = self.ground.finish
+
+    def registered(self, frame):
+        return self.ground.registered(frame)
 
     def world(self, point, frame):
         return self.ground.world(point, frame)

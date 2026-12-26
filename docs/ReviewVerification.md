@@ -1289,3 +1289,11 @@ The TypeScript syntax tree showed the longest function in LiveCamera.tsx falling
 * `python dev.py browser` passed both Chrome exercises including the photo, drag, undo and reload workflow. The separate 250 and 1,000 Stint fixtures both returned to 17 elements after collapse. These tests use simulated camera input.
 * Replayed both recordings with the same frame ranges and clock as above. The automatic observations, Stints, laps, manual and offline payloads and suggestion counts matched the saved baseline. Undo restored both recordings. B still has no complete lap under this finish.
 * Roll back the three changes in reverse commit order on a clean branch after stopping capture. No stored video or timing data needs conversion.
+
+## Suggestions off the track
+
+The [limit check](../src/core/drivable.py) admitted a camera point without a floor position. That was meant for frames that could not be aligned, but a point above the horizon has no floor position either. On IMG_0159, 0164, 0169 and 0170 this left 12 to 30% of the picture open, with the windows and the upper part of the tree in it. A tree light in IMG_0164 was offered as a car. Such points are now outside the limits.
+
+A score alone cannot separate the two groups. On eight clips with 17 frames each, false detections off the track scored up to .98 and real cars down to .91. Without limits a minimum of .95 keeps 148 of 152 cars and 7 of 28 false detections. With limits the minimum stays at .90, because every remaining detection inside them was a car.
+
+An outline that follows the mat instead of its convex hull was tried and dropped. It had about 30 points instead of 10, still enclosed the post beside the far bend and removed little floor. In Live, the first 30 s of six clips with one car each gave one Stint per clip, so passing noise at that post did not become a car.

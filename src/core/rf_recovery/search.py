@@ -10,6 +10,9 @@ LONG_EDGE = 1280
 MAX_CROPS = 72
 # Discovery offers a shortlist. Only the cars selected by the user are tracked.
 MAX_SUGGESTIONS = 12
+# Without track limits a light, a shop window or a hand can also look like a car.
+# On eight clips .95 dropped 21 of 28 false suggestions and 4 of 152 cars.
+MIN_UNLIMITED_SCORE = .95
 
 
 def reference_frames(frame, start, last, fps):
@@ -101,6 +104,7 @@ def search(frame_bgr, backgrounds_gray: list, detector, *, allowed=None) -> list
     backgrounds = [reduce(bg) for bg in backgrounds_gray[:5]]
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     candidates = []
+    lowest = MIN_DISCOVERY_SCORE if allowed is not None else MIN_UNLIMITED_SCORE
 
     def proposals():
         for x, y in _centers(_motion(gray, backgrounds)):
@@ -111,7 +115,7 @@ def search(frame_bgr, backgrounds_gray: list, detector, *, allowed=None) -> list
                 yield found
 
     for hit in proposals():
-        if hit is None or not MIN_DISCOVERY_SCORE <= hit["score"] <= 1:
+        if hit is None or not lowest <= hit["score"] <= 1:
             continue
         cx, cy = float(hit["x"]), float(hit["y"])
         bw, bh = map(float, hit["bbox"][2:])

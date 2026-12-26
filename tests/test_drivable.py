@@ -44,6 +44,16 @@ class DrivableTests(unittest.TestCase):
         self.plane.fixed = True
         self.assertFalse(allowed((150, 150), 2))
 
+    def test_a_point_above_the_horizon_is_off_the_track(self):
+        # Rows above 100 px show no floor. A light on the wall there is not a car.
+        self.plane.matrix = np.array([[.01, 0, 0], [0, .01, 0], [0, .01, -1]])
+        allowed = drive_guard(self.plane, DriveMask(outer=OUTER))
+        self.assertTrue(allowed((200, 200), 0))
+        for y in (0, 50, 100):
+            self.assertFalse(allowed((200, y), 0))
+        # An unregistered frame cannot tell where the horizon is.
+        self.assertTrue(allowed((200, 50), 2))
+
     def test_mask_origin_survives_different_overhead_crops(self):
         self.plane.corners += np.array([1., 2.])
         for left, top, ppm in [(-1, -.8, 90), (.4, .2, 168.1)]:
