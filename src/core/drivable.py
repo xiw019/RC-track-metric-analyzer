@@ -103,7 +103,8 @@ def drive_guard(plane: TrackPlane | None, mask: DriveMask | dict | None
         # world() already handles lens correction, camera motion and fixed video.
         world = plane.world(point, frame)
         if world is None:
-            return True
+            # On a registered frame such a point is above the horizon: a wall, a light or a person.
+            return not plane.registered(frame)
         xy = tuple(map(float, world))
         return (cv2.pointPolygonTest(outside, xy, False) >= 0 and
                 all(cv2.pointPolygonTest(hole, xy, False) < 0 for hole in exclusions))

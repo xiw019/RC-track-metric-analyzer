@@ -66,6 +66,12 @@ class PausedSearchTests(unittest.TestCase):
         cars = search(self.frame, [self.bg], detector, allowed=lambda point: point[0] > 100)
         self.assertEqual([car["x"] for car in cars], list(range(150, 501, 50)))
 
+    def test_a_track_without_limits_needs_a_higher_score(self):
+        detector = Mock(return_value=[hit(230, 108, .97), hit(300, 108, .93), hit(400, 108, .89)])
+        self.assertEqual([car["x"] for car in search(self.frame, [self.bg], detector)], [230])
+        cars = search(self.frame, [self.bg], detector, allowed=lambda point: True)
+        self.assertEqual([car["x"] for car in cars], [230, 300])
+
     def test_scale_back_clip_and_limit_work(self):
         frame = np.full((1440, 2560, 3), 240, np.uint8)
         guesses = [hit(2, 3, .999)] + [hit(x, 120) for x in range(50, 800, 68)]
