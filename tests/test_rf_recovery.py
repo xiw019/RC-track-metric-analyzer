@@ -65,6 +65,19 @@ class RecoveryTests(unittest.TestCase):
                                  (128, False, "predicted"))
         json.dumps(result, allow_nan=False)
 
+    def test_two_searches_share_one_progress_bar(self):
+        def search(*args):
+            args[3](0, "Loading")
+            args[3](1, "Looking for lost cars")
+            return Mock(predict=None, __iter__=lambda found: iter(()), __len__=lambda found: 0)
+        self.load.return_value.return_value = None
+        with patch("src.core.rf_recovery.lost_runs", return_value=[1]), \
+                patch("src.core.rf_recovery._long_gaps", side_effect=search):
+            recover(self.path, self.doc, self.cancel, self.progress, confirm=True)
+        seen = [call.args[0] for call in self.progress.call_args_list]
+        self.assertEqual(seen, sorted(seen))
+        self.assertEqual((seen[0], seen[1], seen[-1]), (0, .5, 1))
+
     def test_no_detection_for_measured_track(self):
         del self.rows[2:]
         self.rows[0]["recovery"] = detection(12)

@@ -1,4 +1,4 @@
-import { measuredSpeedColor, trendFor } from "../../replay/speedColors.ts";
+import { brakeColor, measuredSpeedColor, trendFor } from "../../replay/speedColors.ts";
 import { clamp } from "./measurements.js";
 import { num } from "../../format.ts";
 
@@ -171,17 +171,18 @@ export function createVisuals(desk) {
         dot(ctx, ...xy(p.world), i === 0 ? 5 : 7, desk.co(i), i === 1);
     }
   }
-  // A wide band where the selected lap slows hard, with a bar across the line at the braking point.
+  // Marks on the racing line where the selected lap slows hard, redder when it brakes harder.
+  // A bar in the color of the lap crosses the line at the braking point.
   function braking(ctx, slot, xy) {
     const { start, braking: zones } = desk.selectedLap(slot);
     const { car } = state.selection[slot];
     for (const { at, until } of zones) {
       const f0 = desk.frameAt(start + at), f1 = desk.frameAt(start + until);
-      const rows = [...desk.carAt(car).samples.range(f0, f1 + 1)].filter(hasWorld).map((s) => xy(s.world));
+      const samples = [...desk.carAt(car).samples.range(f0, f1 + 1)].filter(hasWorld);
+      const rows = samples.map((s) => xy(s.world));
       if (rows.length < 2) continue;
-      ctx.globalAlpha = 0.35;
-      line(ctx, rows, desk.co(slot), 8);
-      ctx.globalAlpha = 1;
+      line(ctx, rows, "#101010", 7);
+      for (let j = 1; j < rows.length; j++) line(ctx, [rows[j - 1], rows[j]], brakeColor(samples[j].accel), 4.5);
       const [u, v] = rows[0],
         [p, q] = rows.find(([a, b]) => Math.hypot(a - u, b - v) > 2) ?? rows.at(-1),
         ang = Math.atan2(q - v, p - u) + Math.PI / 2,

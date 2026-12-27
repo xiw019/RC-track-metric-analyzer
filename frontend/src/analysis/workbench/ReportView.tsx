@@ -1,7 +1,7 @@
 import { Fragment, memo, useMemo, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import type { AnalysisChoice } from "../../activity/model";
 import type { Mode } from "../../flow/navigation";
-import { speedStops, speedTicks, trends } from "../../replay/speedColors.ts";
+import { brakeStops, speedStops, speedTicks, trends } from "../../replay/speedColors.ts";
 import type { Lap, Report, ReportState } from "./report";
 import { num, sg } from "../../format.ts";
 import { brakingPairs, vehicleRows } from "../metrics.ts";
@@ -340,7 +340,8 @@ function Comparison({ desk }: Props) {
             name={lapName(desk, selection[i].car, desk.selectedLap(i))} />
         </div>)}
         <div className="stack"><Head sub={<><span id="where" /> <Expand /></>}>Racing lines</Head><Plot desk={desk} id="map" />
-          <div className="legend">{desk.selectedLap(0).braking.length > 0 && "Bars mark the braking points. Wide bands show braking."}</div></div>
+          <div className="legend">{selection.some((_, i) => desk.selectedLap(i).braking.length) && <>
+            {brakeStops.map((stop) => <Fragment key={stop}>{chip(stop)}</Fragment>)}<span>Braking, light to hard</span></>}</div></div>
       </div>
       <Transport desk={desk} />
       <div className="parts">{[0, 1, 2, 3].map((j) => {

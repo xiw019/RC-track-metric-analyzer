@@ -227,7 +227,8 @@ class TrackingJobs:
         with self.store.lock:
             job.status = 'running'
             job.message = message
-            job.progress = progress
+            # A stage that starts again, such as the CPU retry, never moves the bar back.
+            job.progress = max(job.progress, progress)
 
     def tracking_guard(self, recording: Recording, frame_range, *, boundary: _Boundary, progress=None):
         cal = boundary.calibration

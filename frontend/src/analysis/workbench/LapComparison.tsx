@@ -3,7 +3,7 @@ import { ApiError } from "../../api";
 import { num } from "../../format";
 import type { ReportOwner } from "../../library/recording";
 import { drawCircuit, generateCircuit } from "../../replay/circuitLayer";
-import { displaySpeed, type SpeedUnit } from "../../replay/speedColors";
+import { brakeColor, displaySpeed, type SpeedUnit } from "../../replay/speedColors";
 import { useResource } from "../../useResource";
 import { vehicleLabel } from "../../vehicles/VehicleOptions";
 import { idealSectors, type Point, type Row, type RunLap, type Trace } from "../metrics";
@@ -104,15 +104,19 @@ function Paths({ traces }: { traces: Trace[] }) {
       {traces.map((trace, i) => <path key={i} stroke={colors[i]}
         d={line(trace.points.map((p: Point): Pair => [p[2], p[3], p[4]]), (u, v) => [u, v])} />)}
       {traces.flatMap((trace, i) => (trace.aligned?.braking ?? []).map(({ at, until }) => {
+        const { time, channels } = trace.aligned!;
+        const force = (t: number) => channels.acceleration[Math.max(0, time.findIndex((value) => value >= t))];
         const zone = trace.points.filter(([t]) => t >= at - 0.001 && t <= until + 0.001);
         const [from, to] = [zone[0], zone[Math.min(3, zone.length - 1)]];
         const length = from && Math.hypot(to[2] - from[2], to[3] - from[3]);
         if (!length) return null;
         const size = extent / 70, x = (from[3] - to[3]) / length * size, y = (to[2] - from[2]) / length * size;
         return <g key={i + "/" + at}>
-          <path stroke={colors[i]} style={{ strokeWidth: 8, strokeOpacity: 0.35 }} vectorEffect="non-scaling-stroke"
+          <path stroke="#101010" style={{ strokeWidth: 8 }}
             d={line(zone.map((p): Pair => [p[2], p[3], p[4]]), (u, v) => [u, v])} />
-          <path stroke={colors[i]} style={{ strokeWidth: 4 }} vectorEffect="non-scaling-stroke"
+          {zone.slice(1).map((p, k) => !p[4] && <path key={k} strokeLinecap="round"
+            style={{ stroke: brakeColor(force(p[0])), strokeWidth: 5 }} d={`M${zone[k][2]} ${zone[k][3]}L${p[2]} ${p[3]}`} />)}
+          <path stroke={colors[i]} style={{ strokeWidth: 4 }}
             d={`M${from[2] - x} ${from[3] - y}L${from[2] + x} ${from[3] + y}`} />
         </g>;
       }))}
@@ -164,7 +168,7 @@ function Charts({ traces, laps, unit }: { traces: Trace[]; laps: RunLap[]; unit:
       lap.channels.speed.map((value) => value == null ? null : displaySpeed(value, unit)),
       aligned.map((lap) => (lap.braking ?? []).map(({ start }): Pair =>
         [start, displaySpeed(lap.channels.speed[Math.round((start / length) * 200)], unit)])))}
-    {aligned.some((lap) => lap.braking?.length) && <p>Bars and triangles mark the braking points.</p>}
+    {aligned.some((lap) => lap.braking?.length) && <p>Bars and triangles mark the braking points. The line turns from yellow to red with harder braking.</p>}
     {aligned.length > 1 && chart("Time gap by distance", "Time gap", "s", 2, (lap) =>
       lap.time.map((value, i) => value - aligned[0].time[i]))}
     {chart("Acceleration by distance", "Acceleration", "m/s²", 1, (lap) => lap.channels.acceleration)}

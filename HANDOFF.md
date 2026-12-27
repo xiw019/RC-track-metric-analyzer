@@ -2,12 +2,12 @@
 
 ## Current state
 
-`main` contains the application that was rebuilt from `94622bc`. macOS 0.6.1 is the current release, tagged `v0.6.1-macos`. Windows 0.6.0, tagged `v0.6.0`, is the current Windows release. It was built from `3f1fe11` on a Windows computer, so it lacks the changes of 0.6.1. Version 0.6.0 added the full Live values, the distance comparison for Live and recorded laps, faster recognition and the check for false floor scales. It uses `run-library-v9.sqlite3`, so it does not read a 0.5.0 library. Version 0.6.1 keeps that library and stops offering objects above the horizon as cars. The branch `feature/multi-car-analysis` adds braking points and keeps the map, G and lap comparison when one car or lap is incomplete. It is not released.
+`main` contains the application that was rebuilt from `94622bc`. macOS 0.6.1 is the current release, tagged `v0.6.1-macos`. Windows 0.6.0, tagged `v0.6.0`, is the current Windows release. It was built from `3f1fe11` on a Windows computer, so it lacks the changes of 0.6.1. Version 0.6.0 added the full Live values, the distance comparison for Live and recorded laps, faster recognition and the check for false floor scales. It uses `run-library-v9.sqlite3`, so it does not read a 0.5.0 library. Version 0.6.1 keeps that library and stops offering objects above the horizon as cars. The branch `feature/multi-car-analysis` adds braking marks on the racing line, stops the progress bar from moving back and keeps the map, G and lap comparison when one car or lap is incomplete. It is not released.
 
 Read these first:
 
 * [Target ownership](docs/Architecture.md#system-rebuild-from-94622bc) for who owns each value.
-* [Register R53 to R86](docs/ProjectChecklist.md#system-rebuild-from-94622bc) for what changed and what is open.
+* [Register R53 to R87](docs/ProjectChecklist.md#system-rebuild-from-94622bc) for what changed and what is open.
 * [Evidence](docs/ReviewVerification.md) for the measurements behind each decision.
 * [Agent responsibilities](AGENTS.md), [Development](docs/Development.md) and [Releasing](RELEASING.md).
 
