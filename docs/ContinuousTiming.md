@@ -74,7 +74,7 @@ Run targeted tests after each step. Before integration run the full local releas
 
 ## Trying the branch
 
-This is an experimental desktop feature. macOS 0.6.1 includes it. Windows 0.6.0 includes it too, without the changes of 0.6.1.
+This is an experimental desktop feature. macOS 0.6.2 includes it. Windows 0.6.0 includes it too, without the changes of 0.6.1 and 0.6.2.
 
 1. Open a Session and choose **Live camera**. Leave **Timing mode** on **Automatic timing**. Under **Keep video** choose **No · data and racing lines only** (default), **No · data and car photos**, **Yes · while cars drive** or **Yes · all video**. A phone uses the existing RTMP option. The local Windows path uses DirectShow without opening a listener.
 2. Open the chosen camera. Check the preview before arming. Draw **Track area** around the driving surface, excluding spectators and the pit table. Save the area and mark the two ends of **Finish line** across a single lane. Recheck saved marks whenever the view changes.
