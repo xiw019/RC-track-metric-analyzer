@@ -1,10 +1,10 @@
 import { Fragment, memo, useMemo, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import type { AnalysisChoice } from "../../activity/model";
 import type { Mode } from "../../flow/navigation";
-import { speedStops, speedTicks, trends } from "../../replay/speedColors.ts";
+import { brakeStops, speedStops, speedTicks, trends } from "../../replay/speedColors.ts";
 import type { Lap, Report, ReportState } from "./report";
 import { num, sg } from "../../format.ts";
-import { vehicleRows } from "../metrics.ts";
+import { brakingPairs, vehicleRows } from "../metrics.ts";
 import TrackMetrics from "../TrackMetrics.tsx";
 import type { useMetrics } from "../useMetrics";
 
@@ -44,17 +44,17 @@ function Switch({ labels, active, choose }: { labels: string[]; active: number; 
     <button key={name} className={active === i ? "on" : ""} onClick={() => choose(i)}>{name}</button>)}</div>;
 }
 
-function guidance({ data, laps }: Report["state"]): [string, string, Mode] {
+function guidance({ data }: Report["state"]): [string, string, Mode] {
   if (!data.cars.length) return ["Choose the track and cars to start analysis.",
     data.hasCalibration ? "Choose cars" : "Track setup", data.hasCalibration ? "select" : "scale"];
   if (!data.hasCalibration) return ["Calibrate the track for speed and distance.", "Track setup", "scale"];
   if (!data.hasFinish) return ["Set a finish line to time laps.", "Place the line", "finish"];
-  return [laps.rows.length < 2 ? "Two complete laps are needed for comparison."
-    : "Some laps have incomplete distance data. All recorded times are shown.", "Review tracking", "select"];
+  return [data.cars.some((car) => car.laps.length) ? "Some laps have incomplete distance data. All recorded times are shown."
+    : "No car has a complete lap to analyze.", "Review tracking", "select"];
 }
 
 function Context({ desk, library }: Props & { library: AnalysisChoice[] }) {
-  const { data, selection, activeCar, unit, page } = desk.state;
+  const { data, laps, selection, activeCar, unit, page } = desk.state;
   const count = selection.length;
   const comparing = page === 3;
   const [reason, action, mode] = guidance(desk.state);
@@ -73,8 +73,8 @@ function Context({ desk, library }: Props & { library: AnalysisChoice[] }) {
       </select>}
       {data.basic ? <button className={action === "Review tracking" ? "flat" : "action"}
         title={reason} onClick={() => desk.leave(mode)}>{action}</button>
-        : <button className="flat" onClick={desk.quickCompare}>
-          {data.cars.length > 1 ? "Best per car" : data.cars[0].laps.length === 2 ? "Both laps" : "Fastest three"}
+        : laps.rows.length > 1 && <button className="flat" onClick={desk.quickCompare}>
+          {data.cars.length > 1 ? "Best per car" : laps.rows.length === 2 ? "Both laps" : "Fastest three"}
         </button>}
       {!comparing && count > 0 && <>
         <button className="flat" onClick={desk.clear}>Clear</button>
@@ -98,8 +98,9 @@ function Context({ desk, library }: Props & { library: AnalysisChoice[] }) {
 function Transport({ desk }: Props) {
   const { page, data, rate, selection, distanceSync, boxes, follow } = desk.state;
   const comparing = page === 3;
-  const Tag = data.basic ? "footer" : "div";
-  return <Tag id={data.basic ? "foot" : "transport"} className="transport">
+  const simple = desk.simple();
+  const Tag = simple ? "footer" : "div";
+  return <Tag id={simple ? "foot" : "transport"} className="transport">
     <button id="play" className="action" onClick={desk.play}>▶　Play</button>
     <button className="flat" aria-label="Previous frame" onClick={() => desk.step(-1)}>◀Ⅰ</button>
     <button className="flat" aria-label="Next frame" onClick={() => desk.step(1)}>Ⅰ▶</button>
@@ -154,21 +155,22 @@ const Values = memo(function Values({ desk, metrics: { data, error, reload }, se
   const selected = useMemo(() => new Map(selection.map((key, slot) => [desk.lapId(key), desk.co(slot)])), [desk, selection]);
   const actions = useMemo(() => {
     type Named = Parameters<Report["lapKey"]>[0];
-    const open = basic ? desk.jumpToLap : desk.singleLap;
+    const aligned = ({ car, lap }: ReturnType<Report["lapKey"]>) => cars[car].laps[lap].aligned;
     return {
       color: (id: string) => desk.cols[desk.carIndex(id)],
       openCar: (row: { cars: string[] }) => desk.selectCar(desk.carIndex(row.cars[0])),
       openLap(lap: Named) {
         const key = desk.lapKey(lap);
-        open(key.car, key.lap);
+        (aligned(key) ? desk.singleLap : desk.jumpToLap)(key.car, key.lap);
       },
+      comparable: (lap: Named) => aligned(desk.lapKey(lap)),
       toggleLap: basic ? undefined : (lap: Named) => {
         const key = desk.lapKey(lap);
         desk.toggleLap(key.car, key.lap);
       },
       placeLine: () => desk.leave("finish"),
     };
-  }, [desk, basic]);
+  }, [desk, basic, cars]);
   const reference = selection[1] ?? selection[0];
   if (error || !data) return <section className="trackMetrics" aria-label="Track metrics">
     <h2>Track metrics</h2>
@@ -222,12 +224,14 @@ function Potential({ desk }: Props) {
   const { data, activeCar: i } = desk.state;
   const { laps, ideal } = data.cars[i];
   const pb = laps[desk.state.laps.indices[i]];
+  if (!pb || !ideal) return null;
   return <div className="stack">
     <Head sub={"Compared with best lap " + pb.n}>{label(desk, i)}　<span>Sector potential</span></Head>
     <div className="sectors"><Table tight columns={["Sector", "Best lap", "Fastest split", "From", "Potential"]}>
-      {ideal?.map(({ time, lap }, j) => {
+      {ideal.map(({ time, lap }, j) => {
         const delta = pb.sec![j] - time;
-        const inspect = delta > 0.0005 ? () => desk.inspect(j, laps.findIndex((item) => item.n === lap)) : undefined;
+        const from = laps.findIndex((item) => item.n === lap);
+        const inspect = delta > 0.0005 && laps[from]?.aligned ? () => desk.inspect(j, from) : undefined;
         return <tr key={j} className={inspect && "selectable"} onClick={inspect}>
           <td>{inspect ? <button>S{j + 1}</button> : "S" + (j + 1)}</td><td>{num(pb.sec![j])}</td><td>{num(time)}</td><td>L{lap}</td>
           <td>{inspect ? tint(num(delta), desk.A) : "—"}</td>
@@ -255,15 +259,44 @@ function Overview({ desk, metrics }: Shown) {
       <div className="stack"><Head>G meter</Head><figure><canvas id="liveG" /></figure></div>
     </div>
     <Transport desk={desk} />
+    {data.basic && <div className="detail"><span>{guidance(desk.state)[0]}</span></div>}
     <Panel desk={desk} metrics={metrics} />
     <div className="overviewTables">
-      <div className="stack"><Head sub="Time in seconds">Lap progression</Head><figure><canvas id="pacegraph" /></figure></div>
+      {data.cars.some((car) => car.laps.length) &&
+        <div className="stack"><Head sub="Time in seconds">Lap progression</Head><figure><canvas id="pacegraph" /></figure></div>}
       <Potential desk={desk} />
     </div>
   </main>;
 }
 
 const channels = [[4, "Speed"], [0, "Time gap"], [5, "Acceleration"], [7, "Lat G"], [6, "Long G"]] as const;
+
+function BrakingPoints({ desk }: Props) {
+  const { selection, data, unit } = desk.state;
+  const many = selection.length > 1;
+  const rows = brakingPairs(desk.selectedLap(0).braking, many ? desk.selectedLap(1).braking : []);
+  if (!rows.length) return null;
+  const metres = (value: number) => num(value, 1) + " m";
+  const speed = (value: number) => num(desk.speed(value), 1) + " " + unit;
+  const show = (start: number) => () => desk.seek((start / data.length!) * 200);
+  return <div className="stack">
+    <Head sub="Slowing harder than 2 m/s²">Braking points</Head>
+    <Table tight columns={["Point", "Distance", "Speed",
+      ...many ? ["Reference", "Reference speed", "Difference"] : []]}>
+      {rows.map(({ zone, reference }, i) => {
+        const delta = reference && zone.start - reference.start;
+        return <tr key={i} className="selectable" onClick={show(zone.start)}>
+          <td><button>B{i + 1}</button></td>
+          <td>{tint(metres(zone.start), desk.co(0))}</td><td>{speed(zone.speed)}</td>
+          {many && <><td>{reference ? tint(metres(reference.start), desk.co(1)) : "—"}</td>
+            <td>{reference ? speed(reference.speed) : "—"}</td>
+            <td>{delta == null ? "—" : Math.abs(delta) < 0.05 ? "Same point"
+              : <><span>{metres(Math.abs(delta))}</span> <span>{delta > 0 ? "later" : "earlier"}</span></>}</td></>}
+        </tr>;
+      })}
+    </Table>
+  </div>;
+}
 
 function Comparison({ desk }: Props) {
   const slots = selectedSlots(desk);
@@ -306,7 +339,9 @@ function Comparison({ desk }: Props) {
           <Camera id={i ? "focusB" : "focusA"} color={desk.co(i)}
             name={lapName(desk, selection[i].car, desk.selectedLap(i))} />
         </div>)}
-        <div className="stack"><Head sub={<span id="where" />}>Racing lines</Head><Plot desk={desk} id="map" /></div>
+        <div className="stack"><Head sub={<><span id="where" /> <Expand /></>}>Racing lines</Head><Plot desk={desk} id="map" />
+          <div className="legend">{selection.some((_, i) => desk.selectedLap(i).braking.length) && <>
+            {brakeStops.map((stop) => <Fragment key={stop}>{chip(stop)}</Fragment>)}<span>Braking, light to hard</span></>}</div></div>
       </div>
       <Transport desk={desk} />
       <div className="parts">{[0, 1, 2, 3].map((j) => {
@@ -326,6 +361,7 @@ function Comparison({ desk }: Props) {
           </button>)}</div>}>Distance traces</Head>
         <div className="traces" style={{ "--rows": keys.length } as CSSProperties}><Plot desk={desk} id="chart" /></div>
       </div>
+      <BrakingPoints desk={desk} />
     </div>
   </main>;
 }
@@ -337,7 +373,7 @@ export default function ReportView({ desk, library, metrics, exportRun }: Shown 
   exportRun?: (kind: ExportKind) => void;
 }) {
   const { data, page } = desk.state;
-  const second = data.basic ? 2 : 3;
+  const second = data.basic ? 2 : 3, simple = desk.simple();
   const save = (kind: ExportKind) => () => {
     desk.halt();
     exportRun?.(kind);
@@ -374,7 +410,7 @@ export default function ReportView({ desk, library, metrics, exportRun }: Shown 
       </nav>
     </header>
     <Context desk={desk} library={library} />
-    {data.basic ? <Basic desk={desk} metrics={metrics} /> : page === 1 ? <Overview desk={desk} metrics={metrics} /> : <Comparison desk={desk} />}
-    {data.basic ? <Transport desk={desk} /> : <footer id="foot" />}
+    {simple ? <Basic desk={desk} metrics={metrics} /> : page === 1 ? <Overview desk={desk} metrics={metrics} /> : <Comparison desk={desk} />}
+    {simple ? <Transport desk={desk} /> : <footer id="foot" />}
   </div>;
 }

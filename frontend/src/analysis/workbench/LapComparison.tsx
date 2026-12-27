@@ -3,7 +3,7 @@ import { ApiError } from "../../api";
 import { num } from "../../format";
 import type { ReportOwner } from "../../library/recording";
 import { drawCircuit, generateCircuit } from "../../replay/circuitLayer";
-import { displaySpeed, type SpeedUnit } from "../../replay/speedColors";
+import { brakeColor, displaySpeed, type SpeedUnit } from "../../replay/speedColors";
 import { useResource } from "../../useResource";
 import { vehicleLabel } from "../../vehicles/VehicleOptions";
 import { idealSectors, type Point, type Row, type RunLap, type Trace } from "../metrics";
@@ -28,7 +28,7 @@ function line(points: Pair[], xy: (x: number, y: number) => number[]) {
     .join("");
 }
 
-function Chart({ label, name, unit, series, end, x, marks = [], digits = 1 }: {
+function Chart({ label, name, unit, series, end, x, marks = [], points = [], digits = 1 }: {
   label: string;
   name: string;
   unit: string;
@@ -36,6 +36,8 @@ function Chart({ label, name, unit, series, end, x, marks = [], digits = 1 }: {
   end: number;
   x: string;
   marks?: { name: string; distance: number }[];
+  /** Triangles above the curve of each series. */
+  points?: Pair[][];
   digits?: number;
 }) {
   const values = series.flatMap((points) => points.flatMap((p) => p[1] ?? []));
@@ -57,6 +59,8 @@ function Chart({ label, name, unit, series, end, x, marks = [], digits = 1 }: {
         <text x={px(mark.distance)} y="12" textAnchor="middle">{mark.name}</text>
       </g>)}
       {series.map((points, i) => <path key={i} d={line(points, (u, v) => [px(u), py(v)])} stroke={colors[i]} />)}
+      {points.map((row, i) => row.map(([u, v]) => v != null &&
+        <path key={i + "/" + u} style={{ fill: colors[i], stroke: "none" }} d={`M${px(u)} ${py(v) - 3}l-5 -9h10z`} />))}
     </svg>
   </div>;
 }
@@ -99,6 +103,23 @@ function Paths({ traces }: { traces: Trace[] }) {
       {ref.finish?.length ? <polyline points={ref.finish.join(" ")} stroke="currentColor" strokeWidth={3} /> : null}
       {traces.map((trace, i) => <path key={i} stroke={colors[i]}
         d={line(trace.points.map((p: Point): Pair => [p[2], p[3], p[4]]), (u, v) => [u, v])} />)}
+      {traces.flatMap((trace, i) => (trace.aligned?.braking ?? []).map(({ at, until }) => {
+        const { time, channels } = trace.aligned!;
+        const force = (t: number) => channels.acceleration[Math.max(0, time.findIndex((value) => value >= t))];
+        const zone = trace.points.filter(([t]) => t >= at - 0.001 && t <= until + 0.001);
+        const [from, to] = [zone[0], zone[Math.min(3, zone.length - 1)]];
+        const length = from && Math.hypot(to[2] - from[2], to[3] - from[3]);
+        if (!length) return null;
+        const size = extent / 70, x = (from[3] - to[3]) / length * size, y = (to[2] - from[2]) / length * size;
+        return <g key={i + "/" + at}>
+          <path stroke="#101010" style={{ strokeWidth: 8 }}
+            d={line(zone.map((p): Pair => [p[2], p[3], p[4]]), (u, v) => [u, v])} />
+          {zone.slice(1).map((p, k) => !p[4] && <path key={k} strokeLinecap="round"
+            style={{ stroke: brakeColor(force(p[0])), strokeWidth: 5 }} d={`M${zone[k][2]} ${zone[k][3]}L${p[2]} ${p[3]}`} />)}
+          <path stroke={colors[i]} style={{ strokeWidth: 4 }}
+            d={`M${from[2] - x} ${from[3] - y}L${from[2] + x} ${from[3] + y}`} />
+        </g>;
+      }))}
       {ref.aligned?.corners.map(({ name, at }) => at && <text key={name} x={at[0]} y={at[1]} textAnchor="middle"
         style={{ fontSize: extent / 40 }}>{name}</text>)}
     </svg>
@@ -139,12 +160,15 @@ function Charts({ traces, laps, unit }: { traces: Trace[]; laps: RunLap[]; unit:
       : <p>No speed data</p>;
   }
   const { length, corners } = aligned[0];
-  const chart = (label: string, name: string, unit: string, digits: number, read: (lap: typeof aligned[0]) => (number | null)[]) =>
-    <Chart {...{ label, name, unit, digits }} marks={corners} end={length} x="m"
+  const chart = (label: string, name: string, unit: string, digits: number, read: (lap: typeof aligned[0]) => (number | null)[], points?: Pair[][]) =>
+    <Chart {...{ label, name, unit, digits, points }} marks={corners} end={length} x="m"
       series={aligned.map((lap) => read(lap).map((value, i): Pair => [length * i / 200, value]))} />;
   return <>
     {chart("Speed by distance", "Speed", unit, 1, (lap) =>
-      lap.channels.speed.map((value) => value == null ? null : displaySpeed(value, unit)))}
+      lap.channels.speed.map((value) => value == null ? null : displaySpeed(value, unit)),
+      aligned.map((lap) => (lap.braking ?? []).map(({ start }): Pair =>
+        [start, displaySpeed(lap.channels.speed[Math.round((start / length) * 200)], unit)])))}
+    {aligned.some((lap) => lap.braking?.length) && <p>Bars and triangles mark the braking points. The line turns from yellow to red with harder braking.</p>}
     {aligned.length > 1 && chart("Time gap by distance", "Time gap", "s", 2, (lap) =>
       lap.time.map((value, i) => value - aligned[0].time[i]))}
     {chart("Acceleration by distance", "Acceleration", "m/s²", 1, (lap) => lap.channels.acceleration)}

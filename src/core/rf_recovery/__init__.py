@@ -56,7 +56,12 @@ def recover(video_path: Path, result: dict, cancel: Event,
     predict = None
     found = []
     if confirm and any(True for car in cars for _ in lost_runs(car, start_at)):
-        found = _long_gaps(video_path, result, cancel, progress, device, allowed, start_at)
+        # Two searches share the bar, one half each.
+        whole = progress
+        found = _long_gaps(video_path, result, cancel, lambda done, message: whole(done / 2, message),
+                           device, allowed, start_at)
+        def progress(done, message):
+            whole(.5 + done / 2, message)
         if cancel.is_set():
             return result
         predict = found.predict

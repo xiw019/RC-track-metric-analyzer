@@ -120,7 +120,10 @@ export type LapTrace = {
   sectors: number[];
   time: number[];
   speed: number[];
+  braking?: Braking[];
 };
+/** One zone in which a lap slows hard: metres and seconds from the start of the lap, and the speed at its start in km/h. */
+export type Braking = { start: number; end: number; at: number; until: number; speed: number };
 export type CarChrono = {
   laps: Record<string, LapTrace>;
   ideal?: { time: number; sectors: { time: number; lap: number }[] };

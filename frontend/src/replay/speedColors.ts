@@ -79,6 +79,18 @@ const palette = Array.from({ length: steps + 1 }, (_, index) => {
   );
 });
 
+// A braking mark goes from yellow at 2 m/s², where a zone starts, to red at 8 m/s².
+export const brakeStops = ["#ffd84d", "#ff8a2b", "#ff2d3f"];
+export function brakeColor(accel: number | null | undefined) {
+  const force = Math.min(1, Math.max(0, (-(accel ?? 0) - 2) / 6)) * 2;
+  const i = Math.min(1, Math.floor(force));
+  const [from, to] = [brakeStops[i], brakeStops[i + 1]].map((stop) => parseInt(stop.slice(1), 16));
+  return "rgb(" + [16, 8, 0].map((shift) => {
+    const low = (from >> shift) & 255;
+    return Math.round(low + (((to >> shift) & 255) - low) * (force - i));
+  }).join(",") + ")";
+}
+
 export function speedColor(fraction: number | null) {
   return fraction == null
     ? unknownSpeed

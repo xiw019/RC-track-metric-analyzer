@@ -265,11 +265,12 @@
   width: 40%;
   border-radius: inherit;
   background: linear-gradient(90deg, var(--accent), #fff, var(--accent));
-  animation: car-sweep 1.5s ease-in-out infinite alternate;
+  transform: translateX(-100%);
+  animation: car-sweep 1.5s ease-in-out infinite;
 }
 @keyframes car-sweep {
   to {
-    transform: translateX(150%);
+    transform: translateX(250%);
   }
 }
 @keyframes car-reveal {
@@ -286,6 +287,7 @@
 @media (prefers-reduced-motion: reduce) {
   .cp-busy [role="progressbar"]::after {
     animation: none;
+    transform: none;
     width: 100%;
     background: repeating-linear-gradient(
       120deg,

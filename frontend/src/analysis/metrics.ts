@@ -1,6 +1,6 @@
 import type { ReportOwner } from "../library/recording";
 import type { CircuitView } from "../replay/circuit";
-import type { Point as Pixel } from "../types";
+import type { Braking, Point as Pixel } from "../types";
 
 // The Run metrics contract in docs/Architecture.md. A null value cannot be measured.
 export type Summary = {
@@ -76,8 +76,21 @@ export type Aligned = {
   length: number;
   corners: { name: string; distance: number; at: Pixel | null }[];
   time: number[];
+  braking?: Braking[];
   channels: Record<"speed" | "acceleration" | "lateral" | "longitudinal", (number | null)[]>;
 };
+
+/** The braking zones of two laps that overlap on the track. A zone of only one lap has no partner. */
+export function brakingPairs(focus: Braking[], reference: Braking[]) {
+  const left = new Set(reference);
+  return focus.map((zone) => {
+    const shared = (other: Braking) => Math.min(zone.end, other.end) - Math.max(zone.start, other.start);
+    const partner = [...left].reduce<Braking | undefined>(
+      (best, other) => shared(other) > (best ? shared(best) : 0) ? other : best, undefined);
+    if (partner) left.delete(partner);
+    return { zone, reference: partner };
+  });
+}
 
 /** The fastest split of each sector, and the lap that set it. */
 export function idealSectors(laps: RunLap[]) {

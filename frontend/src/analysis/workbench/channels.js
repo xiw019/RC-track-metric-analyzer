@@ -151,6 +151,20 @@ export function createChannels(desk) {
               1.75,
             );
           }
+        // Triangles on the speed curve show where each lap starts to brake.
+        if (k === 4)
+          for (const { start } of desk.selectedLap(i).braking) {
+            const n = clamp((start / state.data.length) * 200), v = z[Math.round(n)];
+            if (!Number.isFinite(v)) continue;
+            const u = x(n), tip = Y(v) - 4;
+            ctx.beginPath();
+            ctx.moveTo(u, tip);
+            ctx.lineTo(u - 5, tip - 9);
+            ctx.lineTo(u + 5, tip - 9);
+            ctx.closePath();
+            ctx.fillStyle = col;
+            ctx.fill();
+          }
         markers.push({ i, k, Y, col });
       });
     });

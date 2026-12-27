@@ -54,37 +54,33 @@ export function automaticLine({ bird, finish }: Pick<Result, "bird" | "finish">)
   return finish.world.map(([x, y]) => [left + x * bird.ppm, top + y * bird.ppm]);
 }
 
-// All recordings share one timeline. Aligned traces unlock comparison only
-// when every recorded lap is represented, including laps from slower cars.
+// All recordings share one timeline. The map and G need the floor scale only.
+// A lap needs its own trace for comparison, so a lost car never hides the others.
 export function recordingSession(v: Video, r: Result | null, version?: string, owner?: ReportOwner) {
   const chrono = r?.chrono,
     bird = r?.bird,
     calibration = r?.calibration ?? v.calibration;
   const ceiling = r ? (speedCeiling(r.cars) ?? 3) : 3;
-  let count = 0,
-    complete = true,
-    hasSpeed = false;
+  const length = chrono?.length;
+  const measuredPath = length != null && Number.isFinite(length) && length > 0 &&
+    chrono?.path?.length === 201 && chrono.path.every((p) => validSeries(p, 2)) ? chrono.path : undefined;
+  let hasSpeed = false;
   const cars = (r?.cars ?? []).map((car) => {
     const measured = chrono?.cars?.[String(car.id)];
     const samples = frameIndex(car.samples);
     hasSpeed ||= samples.hasSpeed;
     // A span in which the car was lost has no lap time to compare.
     const timed = car.laps.flatMap((lap) => lap.lap_time == null ? [] : { ...lap, lap_time: lap.lap_time });
-    if (!timed.length) complete = false;
     const laps = timed.map((l) => {
-      count++;
       const trace = measured?.laps?.[String(l.lap_number)];
-      if (
-        !trace ||
-        !validSeries(trace.time, 201) ||
-        !validSeries(trace.speed, 201) ||
-        !validSeries(trace.sectors, 3) ||
-        !Number.isFinite(l.lap_time) ||
-        l.lap_time <= 0 ||
-        l.end_frame <= l.start_frame ||
-        trace.time.some((t, i) => i > 0 && t < trace.time[i - 1])
-      )
-        complete = false;
+      const aligned = !!bird && !!measuredPath && !!trace &&
+        validSeries(trace.time, 201) &&
+        validSeries(trace.speed, 201) &&
+        validSeries(trace.sectors, 3) &&
+        Number.isFinite(l.lap_time) &&
+        l.lap_time > 0 &&
+        l.end_frame > l.start_frame &&
+        trace.time.every((t, i) => i === 0 || t >= trace.time[i - 1]);
       return {
         n: l.lap_number,
         start: l.start_time ?? l.start_frame / v.fps,
@@ -92,8 +88,10 @@ export function recordingSession(v: Video, r: Result | null, version?: string, o
         total: l.lap_time,
         miss: l.missing_frames ?? 0,
         est: !!l.estimated,
+        aligned,
         sec: trace?.sectors,
         time: trace?.time,
+        braking: trace?.braking ?? [],
       };
     });
     return {
@@ -104,17 +102,11 @@ export function recordingSession(v: Video, r: Result | null, version?: string, o
       ideal: measured?.ideal?.sectors,
     };
   });
-  const aligned =
-    complete &&
-    count >= 2 &&
-    !!bird &&
-    !!chrono &&
-    Number.isFinite(chrono.length) &&
-    (chrono.length ?? 0) > 0 &&
-    chrono.path?.length === 201 &&
-    chrono.path.every((p) => validSeries(p, 2));
   return {
-    basic: !aligned,
+    /** The floor scale gives the racing lines and G of every car, with or without laps. */
+    mapped: !!bird && cars.length > 0,
+    /** No lap can be shown by distance. */
+    basic: !cars.some((car) => car.laps.some((lap) => lap.aligned)),
     key: v.id,
     revision: version?.split(/[:.]/, 1)[0],
     version,
@@ -139,8 +131,8 @@ export function recordingSession(v: Video, r: Result | null, version?: string, o
     ppm: bird?.ppm,
     finish: bird?.finish.length ? bird.finish : r ? automaticLine(r) : [],
     turns: chrono?.corners ?? [],
-    length: chrono?.length,
-    path: chrono?.path,
+    length,
+    path: measuredPath,
   };
 }
 function validSeries(series: unknown, length: number) {

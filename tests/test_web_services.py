@@ -219,6 +219,8 @@ class ServiceTests(unittest.TestCase):
         def wait_for_cancel(path, result, cancel, progress, **kwargs):
             workers.append(threading.current_thread())
             progress(0.5, 'Checking gaps')
+            # A second search or a CPU retry starts from zero again.
+            progress(0, 'Checking gaps')
             started.set()
             if not cancel.wait(10):
                 raise TimeoutError('Shutdown did not cancel recovery')

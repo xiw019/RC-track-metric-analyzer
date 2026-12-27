@@ -1,5 +1,5 @@
 export type LapKey = { car: number; lap: number };
-type Cars = readonly { laps: readonly { total: number }[] }[];
+type Cars = readonly { laps: readonly { total: number; aligned: boolean }[] }[];
 
 function same(left: LapKey, right: LapKey) {
   return left.car === right.car && left.lap === right.lap;
@@ -27,13 +27,14 @@ export function promote(current: LapKey[], key: LapKey, slot: 0 | 1) {
 
 // The report owns the order. Selection must never sort its rows in place.
 export function rankLaps<T extends Cars[number]["laps"][number]>(cars: readonly { laps: readonly T[] }[]) {
-  const rows = cars.flatMap(({ laps }, i) => laps.map((l, j) => ({ i, j, l })));
+  // Only a lap with its own distance trace can be compared. A car without one has the index -1.
+  const rows = cars.flatMap(({ laps }, i) => laps.flatMap((l, j) => l.aligned ? { i, j, l } : []));
   const indices = cars.map(({ laps }) => laps.reduce(
-    (best, lap, i) => lap.total < laps[best].total ? i : best, 0,
+    (best, lap, i) => lap.aligned && (best < 0 || lap.total < laps[best].total) ? i : best, -1,
   ));
   const best = cars.map(({ laps }, i) => laps[indices[i]]?.total);
   const order = cars.map((_, i) => i)
-    .filter((i) => cars[i].laps.length)
+    .filter((i) => indices[i] >= 0)
     .sort((a, b) => best[a] - best[b]);
   let sorted: typeof rows | undefined;
   const byTime = () => sorted ??= [...rows].sort((a, b) => a.l.total - b.l.total);
